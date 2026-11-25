@@ -35,6 +35,8 @@ public partial class HomeView : UserControl
         };
     }
 
+    public void ToggleConnectionFromTray() => BtnConnect_Click(this, new RoutedEventArgs());
+
     private void OnStateChanged(ConnectionState state)
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
@@ -155,8 +157,9 @@ public partial class HomeView : UserControl
                 label.Text = "ON";
                 label.Foreground = (Brush)res["SuccessBrush"];
                 sub.Text = "Tap to disconnect";
-                ProgressArc.Stroke = (Brush)res["SuccessBrush"];
-                PrgConnect.Foreground = (Brush)res["SuccessBrush"];
+                // رنگ معکوس درخواستی: آبی در لایت‌مود / سفید در دارک‌مود
+                ProgressArc.Stroke = (Brush)res["ConnectedProgressBrush"];
+                PrgConnect.Foreground = (Brush)res["ConnectedProgressBrush"];
                 _currentPercent = 100;
                 PrgConnect.Value = 100;
                 UpdateProgressArc(100);
