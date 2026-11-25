@@ -7,8 +7,10 @@ public static class SingBoxConfigBuilder
 {
     public const string TunInterfaceName = "Q99Tun";
 
-    public static string BuildJson(Q99Settings cfg, int socksPort, bool isTcpOnlyCore)
+    public static string BuildJson(Q99Settings cfg, int socksPort, bool isTcpOnlyCore, string? tunInterfaceName = null)
     {
+        string ifaceName = string.IsNullOrWhiteSpace(tunInterfaceName) ? TunInterfaceName : tunInterfaceName;
+
         var tunAddresses = cfg.BlockIpv6Traffic
             ? new[] { "172.19.0.1/30" }
             : new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
@@ -70,7 +72,7 @@ public static class SingBoxConfigBuilder
                 {
                     type = "tun",
                     tag = "tun-in",
-                    interface_name = TunInterfaceName,
+                    interface_name = ifaceName,
                     address = tunAddresses,
                     mtu = 1400,
                     auto_route = true,
