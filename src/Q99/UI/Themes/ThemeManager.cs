@@ -20,6 +20,9 @@ public static class ThemeManager
         Set(res, "AccentHoverBrush", dark ? "#0EA5E9" : "#1D4ED8");
         Set(res, "AccentSoftBrush", dark ? "#172E4D" : "#EFF6FF");
 
+        // رنگ پراگرس‌بار و رینگ پس از اتصال: لایت‌مود = آبی (#38BDF8) | دارک‌مود = سفید (#FFFFFF)
+        Set(res, "ConnectedProgressBrush", dark ? "#FFFFFF" : "#38BDF8");
+
         Set(res, "SuccessBrush", dark ? "#34D399" : "#059669");
         Set(res, "SuccessSoftBrush", dark ? "#0D2E29" : "#ECFDF5");
 
