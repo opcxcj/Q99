@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Q99.Models;
 
@@ -15,10 +16,11 @@ public static class SingBoxConfigBuilder
             ? new[] { "172.19.0.1/30" }
             : new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
 
-        string dnsServer = string.IsNullOrWhiteSpace(cfg.TunnelDns)
+        string candidateDns = string.IsNullOrWhiteSpace(cfg.TunnelDns)
             ? "1.1.1.1"
             : cfg.TunnelDns.Split(',')[0].Trim();
 
+        string dnsServer = IPAddress.TryParse(candidateDns, out _) ? candidateDns : "1.1.1.1";
         string dnsType = isTcpOnlyCore ? "tcp" : "udp";
 
         var routeRules = new List<object>
