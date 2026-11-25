@@ -35,7 +35,7 @@
                             <ComboBoxItem Content="turbo"/>
                         </ComboBox>
 
-                        <CheckBox x:Name="ChkNoize" Content="Firewall Fragmentation (--noize firewall)"
+                        <CheckBox x:Name="ChkNoize" Content="ClientHello Fragmentation (--fragment)"
                                   Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
                         <CheckBox x:Name="ChkForceIPv4" Content="Force IPv4 Endpoints (-4)"
                                   Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
@@ -44,23 +44,11 @@
                     <!-- Tor Options -->
                     <StackPanel x:Name="PanelTor" Margin="0,4,0,0">
                         <TextBlock Text="Tor Routing Style" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="CmbTorStyle" SelectionChanged="OnAnyChanged" Margin="0,0,0,8">
+                        <ComboBox x:Name="CmbTorStyle" SelectionChanged="OnAnyChanged" Margin="0,0,0,4">
                             <ComboBoxItem Content="WARP → Tor (--tor)"/>
                             <ComboBoxItem Content="Tor → WARP (--tor-reverse)"/>
                             <ComboBoxItem Content="Tor Only (--tor-only)"/>
                         </ComboBox>
-                    </StackPanel>
-
-                    <!-- Psiphon Options -->
-                    <StackPanel x:Name="PanelPsiphon" Margin="0,4,0,0">
-                        <TextBlock Text="Psiphon Country Code (empty = Auto)" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="TxtPsiphonRegion" LostFocus="OnAnyChanged" Padding="6,4" Margin="0,0,0,8"/>
-                    </StackPanel>
-
-                    <!-- Chained Upstream Flag -->
-                    <StackPanel x:Name="PanelChained" Margin="0,4,0,0">
-                        <TextBlock Text="Aether Upstream CLI Flag" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="TxtUpstreamFlag" LostFocus="OnAnyChanged" Padding="6,4"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
