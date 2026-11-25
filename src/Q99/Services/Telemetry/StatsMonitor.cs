@@ -7,7 +7,7 @@ namespace Q99.Services.Telemetry;
 
 public sealed class StatsMonitor : IDisposable
 {
-    private readonly string _tunName;
+    private string _tunName;
     private readonly HttpClient _http;
     private CancellationTokenSource? _cts;
 
@@ -35,10 +35,13 @@ public sealed class StatsMonitor : IDisposable
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
     }
 
-    public void Start()
+    public void Start(string? tunInterfaceName = null)
     {
         if (_disposed) return;
         Stop();
+
+        if (!string.IsNullOrWhiteSpace(tunInterfaceName))
+            _tunName = tunInterfaceName;
 
         _cachedNic = null;
         _baselineSet = false;
@@ -135,6 +138,21 @@ public sealed class StatsMonitor : IDisposable
         }
     }
 
+    public static string FormatSpeed(double bytesPerSec) => $"{FormatBytes((long)bytesPerSec)}/s";
+
+    public static string FormatBytes(long bytes)
+    {
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        double val = bytes;
+        int idx = 0;
+        while (val >= 1024 && idx < units.Length - 1)
+        {
+            val /= 1024;
+            idx++;
+        }
+        return idx == 0 ? $"{val:0} {units[idx]}" : $"{val:0.0} {units[idx]}";
+    }
+
     private async Task UpdatePingAsync(CancellationToken ct)
     {
         try
@@ -152,21 +170,6 @@ public sealed class StatsMonitor : IDisposable
         {
             Interlocked.Exchange(ref _pingInFlight, 0);
         }
-    }
-
-    public static string FormatSpeed(double bytesPerSec) => $"{FormatBytes((long)bytesPerSec)}/s";
-
-    public static string FormatBytes(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double val = bytes;
-        int idx = 0;
-        while (val >= 1024 && idx < units.Length - 1)
-        {
-            val /= 1024;
-            idx++;
-        }
-        return idx == 0 ? $"{val:0} {units[idx]}" : $"{val:0.0} {units[idx]}";
     }
 
     public void Dispose()
