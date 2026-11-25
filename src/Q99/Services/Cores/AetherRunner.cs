@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Q99.Models;
 using Q99.Services.Config;
@@ -7,7 +8,7 @@ namespace Q99.Services.Cores;
 
 public static class AetherRunner
 {
-    public static int Start(
+    public static (Process Process, int TargetSocksPort) Start(
         ProcessSupervisor supervisor,
         Q99Settings cfg,
         Action<string> log)
@@ -33,7 +34,6 @@ public static class AetherRunner
 
         if (isWarpActive)
         {
-            // جلوگیری از قفل شدن aether.exe روی پرامپت [Y/n] در اجراهای بعدی
             args.Add(cfg.QuickReconnect ? "--quick-reconnect" : "--no-quick-reconnect");
 
             args.Add("--scan");
@@ -53,7 +53,6 @@ public static class AetherRunner
                 args.Add(cfg.NoizeProfile);
             }
 
-            // انتخاب پروتکل با رعایت محدودیت TCP-Only در حالت‌های reverse
             var proto = cfg.AetherProto;
             bool requiresTcpCarrier =
                 (cfg.Mode == CoreMode.TorViaAether && cfg.TorStyle == TorRoutingStyle.TorThenWarp) ||
@@ -62,7 +61,7 @@ public static class AetherRunner
             if (requiresTcpCarrier && proto is AetherProtocol.WireGuard or AetherProtocol.GoolClassic or AetherProtocol.MasqueH3 or AetherProtocol.NestedMasque)
             {
                 proto = proto == AetherProtocol.NestedMasque ? AetherProtocol.NestedMasqueH2 : AetherProtocol.MasqueH2;
-                log("Reverse chain uses TCP carrier; automatically switched Aether transport to HTTP/2.");
+                log("Reverse chain uses TCP carrier; switched Aether transport to HTTP/2.");
             }
 
             switch (proto)
@@ -92,7 +91,6 @@ public static class AetherRunner
                     break;
             }
 
-            // Fragmentation & QUIC & Probes
             if (cfg.EnableFirewallNoize)
             {
                 args.Add("--fragment");
@@ -103,7 +101,6 @@ public static class AetherRunner
             if (cfg.NoDataCheck) args.Add("--no-data-check");
             if (cfg.TlsVerify) args.Add("--tls-verify");
 
-            // Endpoint Overrides & Timeouts
             AddOpt(args, "--peer", cfg.PeerOverride);
             AddOpt(args, "--h2-peer", cfg.H2PeerOverride);
             AddOpt(args, "--gool-peer", cfg.GoolInnerPeer);
@@ -117,13 +114,13 @@ public static class AetherRunner
             if (cfg.ValidateSecs > 0) { args.Add("--validate-secs"); args.Add(cfg.ValidateSecs.ToString()); }
             if (cfg.ReconnectSecs > 0) { args.Add("--reconnect-secs"); args.Add(cfg.ReconnectSecs.ToString()); }
 
-            // TLS / SNI / ECH / WARP API
             AddOpt(args, "--masque-sni", cfg.MasqueSni);
 
             if (cfg.EchMode == "auto")
-                args.Add("--ech"); // aether --ech auto
-            if (cfg.EchMode == "auto")
+            {
+                args.Add("--ech");
                 args.Add("auto");
+            }
             else if (cfg.EchMode == "custom" && !string.IsNullOrWhiteSpace(cfg.EchCustomConfig))
             {
                 args.Add("--ech");
@@ -153,7 +150,6 @@ public static class AetherRunner
             if (cfg.DisableSessionTicket) args.Add("--disable-session-ticket");
             if (cfg.DisableExtensionPermutation) args.Add("--disable-extension-permutation");
 
-            // Exit & Tunnel DNS & Zero Trust
             AddOpt(args, "--exit-loc", cfg.ExitLocation);
             AddOpt(args, "--dns", cfg.TunnelDns);
 
@@ -168,13 +164,11 @@ public static class AetherRunner
             }
         }
 
-        // Upstream & Routing (قابل اعمال برای همه حالت‌ها)
         string upstreamFlag = string.IsNullOrWhiteSpace(cfg.AetherUpstreamFlag) ? "--upstream" : cfg.AetherUpstreamFlag.Trim();
         AddOpt(args, upstreamFlag, cfg.UpstreamProxy);
         AddOpt(args, "--route-direct", cfg.RouteDirect);
         AddOpt(args, "--route-block", cfg.RouteBlock);
 
-        // Psiphon Settings
         if (cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst)
         {
             AddOpt(args, "--psiphon-region", cfg.PsiphonRegion);
@@ -190,7 +184,6 @@ public static class AetherRunner
             }
         }
 
-        // Tor Settings
         if (cfg.Mode == CoreMode.TorViaAether)
         {
             args.Add("--tor-dir");
@@ -265,7 +258,7 @@ public static class AetherRunner
                     args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
                     finalSocksPort = cfg.AetherTorSocksPort;
                 }
-                else // TorThenWarp
+                else
                 {
                     args.Add("--tor-reverse");
                     args.Add("--bind");
@@ -279,8 +272,8 @@ public static class AetherRunner
         }
 
         log("Starting Aether v2.4+ core...");
-        supervisor.StartManaged(exePath, args, AppPaths.CoresDir, m => log($"[aether] {m}"), env);
-        return finalSocksPort;
+        var proc = supervisor.StartManaged(exePath, args, AppPaths.CoresDir, m => log($"[aether] {m}"), env);
+        return (proc, finalSocksPort);
     }
 
     private static void AddOpt(List<string> args, string flag, string? value)
