@@ -31,7 +31,8 @@ public sealed class TunnelOrchestrator : IDisposable
     public TunnelOrchestrator()
     {
         _leakGuard.CleanupStaleRules();
-        ClearGatewayCache(silent: true);
+        WintunCleanup.RemoveStaleQ99Adapters();
+        EnsureCacheClean(logAlways: false);
     }
 
     public string GetLogsSnapshot()
@@ -48,12 +49,14 @@ public sealed class TunnelOrchestrator : IDisposable
         ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         lock (_logLock) _recentErrors.Clear();
         SetState(ConnectionState.Connecting);
-        ReportProgress(10, "Checking core binaries...");
+        ReportProgress(8, "Checking cache & core binaries...");
 
         try
         {
             ValidateRequiredBinaries(cfg);
-            ClearGatewayCache(silent: true);
+
+            // بررسی و پاک‌سازی اجباری کش بلافاصله بعد از زدن دکمه Connect
+            EnsureCacheClean(logAlways: true);
 
             ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
             var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, Log);
@@ -80,25 +83,11 @@ public sealed class TunnelOrchestrator : IDisposable
                 _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName);
             }
 
-            ReportProgress(90, "Starting sing-box TUN interface...");
-            string sbPath = Path.Combine(AppPaths.RuntimeDir, "sing-box.json");
-            string sbJson = SingBoxConfigBuilder.BuildJson(cfg, targetSocksPort, isTcpOnly);
-            await File.WriteAllTextAsync(sbPath, sbJson, ct);
+            ReportProgress(88, "Preparing TUN adapter...");
+            WintunCleanup.RemoveStaleQ99Adapters(Log);
 
-            var sbProc = _supervisor.StartManaged(
-                Path.Combine(AppPaths.CoresDir, "sing-box.exe"),
-                new[] { "run", "-c", sbPath },
-                AppPaths.CoresDir,
-                m => Log($"[sing-box] {m}"));
-
-            ReportProgress(95, "Waiting for Q99Tun adapter...");
-            ActiveTunInterfaceName = await WaitForTunAdapterAsync(aetherProc, sbProc, TimeSpan.FromSeconds(20), ct);
-
-            if (cfg.EnableDnsLeakGuard &&
-                !string.Equals(ActiveTunInterfaceName, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase))
-            {
-                _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName);
-            }
+            ActiveTunInterfaceName = await StartSingBoxWithTunFallbackAsync(
+                cfg, aetherProc, targetSocksPort, isTcpOnly, ct);
 
             ReportProgress(100, "Connected");
             SetState(ConnectionState.Connected);
@@ -111,12 +100,65 @@ public sealed class TunnelOrchestrator : IDisposable
         }
     }
 
+    private async Task<string> StartSingBoxWithTunFallbackAsync(
+        Q99Settings cfg,
+        Process aetherProc,
+        int targetSocksPort,
+        bool isTcpOnly,
+        CancellationToken ct)
+    {
+        string[] candidates =
+        {
+            SingBoxConfigBuilder.TunInterfaceName,
+            $"{SingBoxConfigBuilder.TunInterfaceName}2",
+            $"{SingBoxConfigBuilder.TunInterfaceName}_{Environment.TickCount64 % 900 + 100}"
+        };
+
+        Exception? lastEx = null;
+        string sbPath = Path.Combine(AppPaths.RuntimeDir, "sing-box.json");
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string iface = candidates[i];
+
+            ReportProgress(90 + i * 2, i == 0
+                ? "Starting sing-box TUN interface..."
+                : $"Retrying TUN with '{iface}'...");
+
+            string sbJson = SingBoxConfigBuilder.BuildJson(cfg, targetSocksPort, isTcpOnly, iface);
+            await File.WriteAllTextAsync(sbPath, sbJson, ct);
+
+            var sbProc = _supervisor.StartManaged(
+                Path.Combine(AppPaths.CoresDir, "sing-box.exe"),
+                new[] { "run", "-c", sbPath },
+                AppPaths.CoresDir,
+                m => Log($"[sing-box] {m}"));
+
+            try
+            {
+                return await WaitForTunAdapterAsync(aetherProc, sbProc, iface, TimeSpan.FromSeconds(15), ct);
+            }
+            catch (Exception ex) when (i < candidates.Length - 1 && !ct.IsCancellationRequested && !aetherProc.HasExited)
+            {
+                lastEx = ex;
+                Log($"TUN attempt '{iface}' failed, cleaning up and trying fallback...");
+                _supervisor.StopProcess(sbProc);
+                WintunCleanup.RemoveStaleQ99Adapters(Log);
+                await Task.Delay(450, ct);
+            }
+        }
+
+        throw lastEx ?? new InvalidOperationException("Failed to start sing-box TUN adapter.");
+    }
+
     public void Disconnect()
     {
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
         CleanupRuntimeArtifacts();
-        ClearGatewayCache(silent: true);
+        WintunCleanup.RemoveStaleQ99Adapters();
+        EnsureCacheClean(logAlways: false);
         ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         ReportProgress(0, "Disconnected");
 
@@ -146,6 +188,18 @@ public sealed class TunnelOrchestrator : IDisposable
             Log($"Cleared {removed} cached gateway file(s).");
 
         return removed;
+    }
+
+    private void EnsureCacheClean(bool logAlways)
+    {
+        CleanupRuntimeArtifacts();
+        int removed = ClearGatewayCache(silent: true);
+        int remaining = Directory.Exists(AppPaths.AetherDir)
+            ? Directory.GetFiles(AppPaths.AetherDir, "*-lastconn.toml").Length
+            : 0;
+
+        if (logAlways || removed > 0)
+            Log($"Cache check: cleared {removed}, remaining {remaining} cached gateway file(s).");
     }
 
     private static void CleanupRuntimeArtifacts()
@@ -308,7 +362,8 @@ public sealed class TunnelOrchestrator : IDisposable
         }
     }
 
-    private async Task<string> WaitForTunAdapterAsync(Process aetherProc, Process sbProc, TimeSpan timeout, CancellationToken ct)
+    private async Task<string> WaitForTunAdapterAsync(
+        Process aetherProc, Process sbProc, string expectedIface, TimeSpan timeout, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -319,8 +374,8 @@ public sealed class TunnelOrchestrator : IDisposable
 
             var nics = NetworkInterface.GetAllNetworkInterfaces();
             var match = nics.FirstOrDefault(n =>
-                (string.Equals(n.Name, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase) ||
-                 n.Name.StartsWith(SingBoxConfigBuilder.TunInterfaceName + " ", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(n.Name, expectedIface, StringComparison.OrdinalIgnoreCase) ||
+                 n.Name.StartsWith(expectedIface + " ", StringComparison.OrdinalIgnoreCase) ||
                  n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase)) &&
                 n.OperationalStatus == OperationalStatus.Up);
 
@@ -330,17 +385,7 @@ public sealed class TunnelOrchestrator : IDisposable
             await Task.Delay(350, ct);
         }
 
-        var seenWintun = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.Name.Contains("Q99", StringComparison.OrdinalIgnoreCase) ||
-                        n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase))
-            .Select(n => $"{n.Name} ({n.OperationalStatus})")
-            .ToArray();
-
-        string nicInfo = seenWintun.Length > 0
-            ? $" Found: {string.Join(", ", seenWintun)}."
-            : " No Wintun interface detected (check Admin rights / Logs).";
-
-        throw new TimeoutException($"TUN adapter did not come up.{nicInfo}{FormatLastLineHint()}");
+        throw new TimeoutException($"TUN adapter '{expectedIface}' did not come up.{FormatLastLineHint()}");
     }
 
     private void ThrowIfExited(Process proc, string name)
