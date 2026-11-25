@@ -35,8 +35,6 @@ public partial class SettingsView : UserControl
         ChkNoize.IsChecked = _settings.EnableFirewallNoize;
         ChkForceIPv4.IsChecked = _settings.ForceIPv4Endpoints;
         CmbTorStyle.SelectedIndex = (int)_settings.TorStyle;
-        TxtPsiphonRegion.Text = _settings.PsiphonRegion;
-        TxtUpstreamFlag.Text = _settings.AetherUpstreamFlag;
         ChkDnsGuard.IsChecked = _settings.EnableDnsLeakGuard;
         ChkBlockIpv6.IsChecked = _settings.BlockIpv6Traffic;
         UpdateSectionVisibility();
@@ -53,8 +51,6 @@ public partial class SettingsView : UserControl
         _settings.EnableFirewallNoize = ChkNoize.IsChecked == true;
         _settings.ForceIPv4Endpoints = ChkForceIPv4.IsChecked == true;
         _settings.TorStyle = (TorRoutingStyle)Math.Max(0, CmbTorStyle.SelectedIndex);
-        _settings.PsiphonRegion = TxtPsiphonRegion.Text.Trim();
-        _settings.AetherUpstreamFlag = TxtUpstreamFlag.Text.Trim();
         _settings.EnableDnsLeakGuard = ChkDnsGuard.IsChecked == true;
         _settings.BlockIpv6Traffic = ChkBlockIpv6.IsChecked == true;
 
@@ -67,10 +63,8 @@ public partial class SettingsView : UserControl
         var mode = (CoreMode)Math.Max(0, CmbCoreMode.SelectedIndex);
         PanelAether.Visibility = mode is CoreMode.AetherOnly or CoreMode.TorViaAether or CoreMode.ChainedPsiphonFirst
             ? Visibility.Visible : Visibility.Collapsed;
-        PanelTor.Visibility = mode == CoreMode.TorViaAether ? Visibility.Visible : Visibility.Collapsed;
-        PanelPsiphon.Visibility = mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst
+        PanelTor.Visibility = mode == CoreMode.TorViaAether
             ? Visibility.Visible : Visibility.Collapsed;
-        PanelChained.Visibility = mode == CoreMode.ChainedPsiphonFirst ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RefreshLogs()
