@@ -54,8 +54,6 @@ public sealed class TunnelOrchestrator : IDisposable
         try
         {
             ValidateRequiredBinaries(cfg);
-
-            // بررسی و پاک‌سازی اجباری کش بلافاصله بعد از زدن دکمه Connect
             EnsureCacheClean(logAlways: true);
 
             ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
@@ -139,7 +137,7 @@ public sealed class TunnelOrchestrator : IDisposable
             {
                 return await WaitForTunAdapterAsync(aetherProc, sbProc, iface, TimeSpan.FromSeconds(15), ct);
             }
-            catch (Exception ex) when (i < candidates.Length - 1 && !ct.IsCancellationRequested && !aetherProc.HasExited)
+            catch (Exception ex) when (i < candidates.Length - 1 && !ct.IsCancellationRequested && IsProcessRunning(aetherProc))
             {
                 lastEx = ex;
                 Log($"TUN attempt '{iface}' failed, cleaning up and trying fallback...");
@@ -386,6 +384,12 @@ public sealed class TunnelOrchestrator : IDisposable
         }
 
         throw new TimeoutException($"TUN adapter '{expectedIface}' did not come up.{FormatLastLineHint()}");
+    }
+
+    private static bool IsProcessRunning(Process proc)
+    {
+        try { return !proc.HasExited; }
+        catch { return false; }
     }
 
     private void ThrowIfExited(Process proc, string name)
