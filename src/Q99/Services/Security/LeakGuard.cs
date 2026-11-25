@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 
 namespace Q99.Services.Security;
 
@@ -26,57 +28,113 @@ public sealed class LeakGuard
         if (physicalIfaces.Length == 0)
             return;
 
-        AddBlockRule($"{RulePrefix}DNS_UDP", NET_FW_IP_PROTOCOL_UDP, physicalIfaces);
-        AddBlockRule($"{RulePrefix}DNS_TCP", NET_FW_IP_PROTOCOL_TCP, physicalIfaces);
+        object? policy = null;
+        object? rules = null;
+        try
+        {
+            policy = CreateFirewallPolicy();
+            dynamic dynPolicy = policy;
+            rules = dynPolicy.Rules;
+
+            AddBlockRule(rules, $"{RulePrefix}DNS_UDP", NET_FW_IP_PROTOCOL_UDP, physicalIfaces);
+            AddBlockRule(rules, $"{RulePrefix}DNS_TCP", NET_FW_IP_PROTOCOL_TCP, physicalIfaces);
+        }
+        finally
+        {
+            ReleaseCom(rules);
+            ReleaseCom(policy);
+        }
     }
 
     public void CleanupStaleRules()
     {
+        object? policy = null;
+        object? rules = null;
+        IEnumerator? enumerator = null;
+
         try
         {
-            dynamic policy = GetFirewallPolicy();
-            var stale = new List<string>();
+            policy = CreateFirewallPolicy();
+            dynamic dynPolicy = policy;
+            rules = dynPolicy.Rules;
+            dynamic dynRules = rules;
 
-            foreach (dynamic rule in policy.Rules)
+            var stale = new List<string>();
+            enumerator = ((IEnumerable)dynRules).GetEnumerator();
+            while (enumerator.MoveNext())
             {
-                string name = rule.Name;
-                if (name.StartsWith(RulePrefix, StringComparison.Ordinal))
-                    stale.Add(name);
+                object? item = enumerator.Current;
+                try
+                {
+                    if (item is not null)
+                    {
+                        string name = ((dynamic)item).Name;
+                        if (name.StartsWith(RulePrefix, StringComparison.Ordinal))
+                            stale.Add(name);
+                    }
+                }
+                finally
+                {
+                    ReleaseCom(item);
+                }
             }
 
             foreach (string name in stale)
-                policy.Rules.Remove(name);
+                dynRules.Remove(name);
         }
         catch
         {
-            // اگر فایروال ویندوز خاموش باشد خطا نمی‌اندازد
+            // اگر سرویس فایروال ویندوز خاموش باشد خطا نمی‌اندازد
+        }
+        finally
+        {
+            if (enumerator is IDisposable disp) disp.Dispose();
+            ReleaseCom(enumerator);
+            ReleaseCom(rules);
+            ReleaseCom(policy);
         }
     }
 
-    private static void AddBlockRule(string ruleName, int protocol, object[] interfaces)
+    private static void AddBlockRule(object rulesObj, string ruleName, int protocol, object[] interfaces)
     {
-        dynamic policy = GetFirewallPolicy();
         Type ruleType = Type.GetTypeFromProgID("HNetCfg.FWRule")
             ?? throw new PlatformNotSupportedException("HNetCfg.FWRule unavailable.");
 
-        dynamic rule = Activator.CreateInstance(ruleType)!;
-        rule.Name = ruleName;
-        rule.Description = "Q99 DNS leak prevention on physical adapters.";
-        rule.Direction = NET_FW_RULE_DIR_OUT;
-        rule.Action = NET_FW_ACTION_BLOCK;
-        rule.Protocol = protocol;
-        rule.RemotePorts = "53";
-        rule.Interfaces = interfaces;
-        rule.Profiles = NET_FW_PROFILE2_ALL;
-        rule.Enabled = true;
+        object? ruleObj = null;
+        try
+        {
+            ruleObj = Activator.CreateInstance(ruleType)!;
+            dynamic rule = ruleObj;
+            rule.Name = ruleName;
+            rule.Description = "Q99 DNS leak prevention on physical adapters.";
+            rule.Direction = NET_FW_RULE_DIR_OUT;
+            rule.Action = NET_FW_ACTION_BLOCK;
+            rule.Protocol = protocol;
+            rule.RemotePorts = "53";
+            rule.Interfaces = interfaces;
+            rule.Profiles = NET_FW_PROFILE2_ALL;
+            rule.Enabled = true;
 
-        policy.Rules.Add(rule);
+            ((dynamic)rulesObj).Add(rule);
+        }
+        finally
+        {
+            ReleaseCom(ruleObj);
+        }
     }
 
-    private static dynamic GetFirewallPolicy()
+    private static object CreateFirewallPolicy()
     {
         Type policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2")
             ?? throw new PlatformNotSupportedException("HNetCfg.FwPolicy2 unavailable.");
         return Activator.CreateInstance(policyType)!;
+    }
+
+    private static void ReleaseCom(object? obj)
+    {
+        if (obj != null && Marshal.IsComObject(obj))
+        {
+            try { Marshal.FinalReleaseComObject(obj); } catch { }
+        }
     }
 }
