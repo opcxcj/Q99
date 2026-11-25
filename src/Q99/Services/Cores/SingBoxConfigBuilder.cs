@@ -17,6 +17,9 @@ public static class SingBoxConfigBuilder
             ? "1.1.1.1"
             : cfg.TunnelDns.Split(',')[0].Trim();
 
+        // در حالت Tor-Exit (چون SOCKS5 تور از UDP پشتیبانی نمی‌کند) DNS حتماً باید TCP باشد
+        string dnsType = isTcpOnlyCore ? "tcp" : "udp";
+
         var routeRules = new List<object>
         {
             new { action = "sniff" },
@@ -27,6 +30,7 @@ public static class SingBoxConfigBuilder
                 {
                     "aether.exe",
                     "psiphon-tunnel-core.exe",
+                    "tor.exe",
                     "lyrebird.exe",
                     "obfs4proxy.exe",
                     "snowflake-client.exe",
@@ -53,11 +57,12 @@ public static class SingBoxConfigBuilder
                     new
                     {
                         tag = "tunnel-dns",
-                        type = "udp",
+                        type = dnsType,
                         server = dnsServer,
                         detour = "proxy-out"
                     }
                 },
+                final = "tunnel-dns",
                 strategy = cfg.BlockIpv6Traffic ? "ipv4_only" : "prefer_ipv4"
             },
             inbounds = new object[]
