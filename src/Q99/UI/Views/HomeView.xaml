@@ -17,41 +17,51 @@
                 CornerRadius="12"
                 Padding="14,12">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Text="ACTIVE PROFILE" FontSize="10" FontWeight="SemiBold"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="ACTIVE PROFILE" FontSize="10" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    <TextBlock x:Name="TxtProfileName" Text="Aether (MASQUE H3)"
-                               FontSize="16" FontWeight="Bold" Margin="0,2,0,0"
-                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,0">
-                        <TextBlock x:Name="TxtTunBadge" Text="TUN: Q99Tun" FontSize="10.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    </Border>
-                    <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1" CornerRadius="6" Padding="8,4">
-                        <TextBlock x:Name="TxtGuardBadge" Text="Guard: ON" FontSize="10.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    </Border>
-                </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="7,3" Margin="0,0,6,0">
+                            <TextBlock x:Name="TxtTunBadge" Text="TUN: Q99Tun" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Border>
+                        <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="7,3">
+                            <TextBlock x:Name="TxtGuardBadge" Text="Guard: ON" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock x:Name="TxtProfileName"
+                           Grid.Row="1"
+                           Text="Aether (MASQUE H3)"
+                           FontSize="15.5"
+                           FontWeight="Bold"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,6,0,0"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
             </Grid>
         </Border>
 
         <!-- Center Connection Ring + Progress Bar -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
             <Grid Width="184" Height="184" HorizontalAlignment="Center">
-                <!-- Track Ring -->
                 <Ellipse Width="180" Height="180"
                          Stroke="{DynamicResource TrackBrush}"
                          StrokeThickness="4"/>
 
-                <!-- Dynamic Progress Arc -->
                 <Path x:Name="ProgressArc"
                       Width="184" Height="184"
                       Stroke="{DynamicResource AccentBrush}"
@@ -59,7 +69,6 @@
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round"/>
 
-                <!-- Connect Button -->
                 <Button x:Name="BtnConnect"
                         Width="160" Height="160"
                         Click="BtnConnect_Click"
@@ -96,7 +105,6 @@
                 </Button>
             </Grid>
 
-            <!-- Linear Progress Bar + Stage Text -->
             <StackPanel x:Name="ProgressPanel" Width="250" Margin="0,16,0,0">
                 <ProgressBar x:Name="PrgConnect"
                              Height="6"
@@ -135,7 +143,7 @@
                     <TextBlock Text="Connection Failed" FontSize="12" FontWeight="Bold"
                                Foreground="{DynamicResource DangerBrush}"/>
                     <TextBlock x:Name="TxtErrorMessage" Text="" FontSize="11" TextWrapping="Wrap"
-                               MaxHeight="48" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                               MaxHeight="68" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
                                Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
