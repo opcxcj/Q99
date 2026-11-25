@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
+using System.Text.Json;
 using Q99.Models;
 
 namespace Q99.Services.Telemetry;
@@ -22,6 +24,7 @@ public sealed class StatsMonitor : IDisposable
     private bool _disposed;
 
     public event Action<TrafficStats>? StatsUpdated;
+    public event Action<string?>? ExitAddressUpdated;
 
     public StatsMonitor(string tunInterfaceName)
     {
@@ -30,9 +33,9 @@ public sealed class StatsMonitor : IDisposable
         {
             UseProxy = false,
             PooledConnectionLifetime = TimeSpan.FromSeconds(30),
-            MaxConnectionsPerServer = 1
+            MaxConnectionsPerServer = 2
         };
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
     }
 
     public void Start(string? tunInterfaceName = null)
@@ -49,7 +52,9 @@ public sealed class StatsMonitor : IDisposable
 
         var cts = new CancellationTokenSource();
         _cts = cts;
+        ExitAddressUpdated?.Invoke("Resolving IP...");
         _ = RunLoopAsync(cts.Token);
+        _ = FetchExitAddressAsync(cts.Token);
     }
 
     public void Stop()
@@ -62,6 +67,7 @@ public sealed class StatsMonitor : IDisposable
         }
         _cachedNic = null;
         StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
+        ExitAddressUpdated?.Invoke(null);
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
@@ -117,6 +123,78 @@ public sealed class StatsMonitor : IDisposable
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    private async Task FetchExitAddressAsync(CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
+        {
+            if (attempt > 0)
+            {
+                try { await Task.Delay(2000, ct); }
+                catch (OperationCanceledException) { return; }
+            }
+
+            string? info = await TryFetchFromCloudflareTraceAsync(ct)
+                        ?? await TryFetchFromIpWhoIsAsync(ct);
+
+            if (!string.IsNullOrEmpty(info))
+            {
+                if (!ct.IsCancellationRequested)
+                    ExitAddressUpdated?.Invoke(info);
+                return;
+            }
+        }
+
+        if (!ct.IsCancellationRequested)
+            ExitAddressUpdated?.Invoke("IP unavailable");
+    }
+
+    private async Task<string?> TryFetchFromCloudflareTraceAsync(CancellationToken ct)
+    {
+        try
+        {
+            string body = await _http.GetStringAsync("https://1.1.1.1/cdn-cgi/trace", ct);
+            string? ip = null;
+            string? loc = null;
+
+            foreach (var rawLine in body.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = rawLine.Trim();
+                if (line.StartsWith("ip=", StringComparison.Ordinal))
+                    ip = line[3..].Trim();
+                else if (line.StartsWith("loc=", StringComparison.Ordinal))
+                    loc = line[4..].Trim();
+            }
+
+            if (IPAddress.TryParse(ip, out _))
+                return string.IsNullOrWhiteSpace(loc) ? ip : $"{ip} · {loc.ToUpperInvariant()}";
+        }
+        catch { }
+
+        return null;
+    }
+
+    private async Task<string?> TryFetchFromIpWhoIsAsync(CancellationToken ct)
+    {
+        try
+        {
+            string json = await _http.GetStringAsync("https://ipwho.is/", ct);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("success", out var ok) && !ok.GetBoolean())
+                return null;
+
+            string? ip = root.TryGetProperty("ip", out var ipEl) ? ipEl.GetString() : null;
+            string? cc = root.TryGetProperty("country_code", out var ccEl) ? ccEl.GetString() : null;
+
+            if (IPAddress.TryParse(ip, out _))
+                return string.IsNullOrWhiteSpace(cc) ? ip : $"{ip} · {cc.ToUpperInvariant()}";
+        }
+        catch { }
+
+        return null;
     }
 
     private NetworkInterface? ResolveTunInterface()
