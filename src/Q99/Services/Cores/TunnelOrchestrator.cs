@@ -8,14 +8,17 @@ namespace Q99.Services.Cores;
 
 public sealed class TunnelOrchestrator : IDisposable
 {
+    private const int MaxLogLines = 200;
+
     private readonly ProcessSupervisor _supervisor = new();
     private readonly LeakGuard _leakGuard = new();
-    private readonly List<string> _logs = new();
+    private readonly Queue<string> _logs = new(MaxLogLines + 1);
     private readonly object _logLock = new();
+    private bool _disposed;
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
     public event Action<ConnectionState>? StateChanged;
-    public event Action<string>? LogReceived;
+    public event Action? LogsUpdated;
 
     public TunnelOrchestrator()
     {
@@ -30,6 +33,7 @@ public sealed class TunnelOrchestrator : IDisposable
 
     public async Task ConnectAsync(Q99Settings cfg, CancellationToken ct)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (State != ConnectionState.Disconnected) return;
 
         SetState(ConnectionState.Connecting);
@@ -38,11 +42,14 @@ public sealed class TunnelOrchestrator : IDisposable
             ValidateRequiredBinaries(cfg);
 
             int targetSocksPort = AetherRunner.Start(_supervisor, cfg, Log);
-            bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether;
+
+            // حالت‌هایی که خروجی نهایی‌شان TCP-only است (مثل Tor از طریق WARP یا Tor Only)
+            bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether &&
+                             cfg.TorStyle != TorRoutingStyle.TorThenWarp;
 
             var timeout = cfg.Mode == CoreMode.TorViaAether
                 ? TimeSpan.FromSeconds(90)
-                : TimeSpan.FromSeconds(45);
+                : TimeSpan.FromSeconds(Math.Max(45, cfg.MasqueStartupSecs + 20));
 
             await WaitForPortAsync(targetSocksPort, timeout, ct);
 
@@ -77,8 +84,41 @@ public sealed class TunnelOrchestrator : IDisposable
     {
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
-        SetState(ConnectionState.Disconnected);
-        Log("Disconnected.");
+        CleanupRuntimeArtifacts();
+
+        if (State != ConnectionState.Disconnected)
+        {
+            SetState(ConnectionState.Disconnected);
+            Log("Disconnected.");
+        }
+    }
+
+    public int ClearGatewayCache()
+    {
+        int removed = 0;
+        if (!Directory.Exists(AppPaths.AetherDir)) return 0;
+
+        foreach (var file in Directory.GetFiles(AppPaths.AetherDir, "*-lastconn.toml"))
+        {
+            try
+            {
+                File.Delete(file);
+                removed++;
+            }
+            catch { }
+        }
+        Log($"Cleared {removed} cached gateway file(s).");
+        return removed;
+    }
+
+    private static void CleanupRuntimeArtifacts()
+    {
+        try
+        {
+            string sbPath = Path.Combine(AppPaths.RuntimeDir, "sing-box.json");
+            if (File.Exists(sbPath)) File.Delete(sbPath);
+        }
+        catch { }
     }
 
     private static void ValidateRequiredBinaries(Q99Settings cfg)
@@ -87,8 +127,17 @@ public sealed class TunnelOrchestrator : IDisposable
         EnsureExists("sing-box.exe");
         EnsureExists("wintun.dll");
 
-        if (cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst)
-            EnsureExists("psiphon-tunnel-core.exe");
+        if (cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst)
+        {
+            string direct = Path.Combine(AppPaths.CoresDir, "psiphon-tunnel-core.exe");
+            string pt = Path.Combine(AppPaths.CoresDir, "pt", "psiphon-tunnel-core.exe");
+            if (!File.Exists(direct) && !File.Exists(pt))
+            {
+                throw new FileNotFoundException(
+                    "Required file missing in bin-cores/ or bin-cores/pt/: psiphon-tunnel-core.exe",
+                    direct);
+            }
+        }
     }
 
     private static void EnsureExists(string file)
@@ -126,17 +175,22 @@ public sealed class TunnelOrchestrator : IDisposable
 
     private void Log(string line)
     {
+        if (_disposed) return;
+
         string entry = $"{DateTime.Now:HH:mm:ss} {line}";
         lock (_logLock)
         {
-            _logs.Add(entry);
-            if (_logs.Count > 300) _logs.RemoveAt(0);
+            if (_logs.Count >= MaxLogLines)
+                _logs.Dequeue();
+            _logs.Enqueue(entry);
         }
-        LogReceived?.Invoke(entry);
+        LogsUpdated?.Invoke();
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         Disconnect();
         _supervisor.Dispose();
     }
