@@ -9,6 +9,7 @@ public sealed class ProcessSupervisor : IDisposable
     private IntPtr _jobHandle;
     private readonly List<Process> _processes = new();
     private readonly object _lock = new();
+    private bool _disposed;
 
     public ProcessSupervisor()
     {
@@ -37,10 +38,15 @@ public sealed class ProcessSupervisor : IDisposable
         string exePath,
         IEnumerable<string> args,
         string workingDir,
-        Action<string>? onOutput)
+        Action<string>? onOutput,
+        IReadOnlyDictionary<string, string>? envVars = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         if (!File.Exists(exePath))
             throw new FileNotFoundException($"Missing core binary: {Path.GetFileName(exePath)}", exePath);
+
+        CleanupExitedLocked();
 
         var psi = new ProcessStartInfo
         {
@@ -55,53 +61,108 @@ public sealed class ProcessSupervisor : IDisposable
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);
 
-        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        if (onOutput != null)
+        if (envVars != null)
         {
-            proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) onOutput(e.Data); };
-            proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) onOutput(e.Data); };
+            foreach (var kv in envVars)
+                psi.Environment[kv.Key] = kv.Value;
         }
 
-        if (!proc.Start())
-            throw new InvalidOperationException($"Failed to launch {Path.GetFileName(exePath)}");
+        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        try
+        {
+            if (onOutput != null)
+            {
+                proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) onOutput(e.Data); };
+                proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) onOutput(e.Data); };
+            }
 
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+            if (!proc.Start())
+                throw new InvalidOperationException($"Failed to launch {Path.GetFileName(exePath)}");
 
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    proc.Dispose();
+                    throw new ObjectDisposedException(nameof(ProcessSupervisor));
+                }
+
+                if (_jobHandle != IntPtr.Zero)
+                    AssignProcessToJobObject(_jobHandle, proc.Handle);
+
+                _processes.Add(proc);
+            }
+
+            return proc;
+        }
+        catch
+        {
+            proc.Dispose();
+            throw;
+        }
+    }
+
+    private void CleanupExitedLocked()
+    {
         lock (_lock)
         {
-            if (_jobHandle != IntPtr.Zero)
-                AssignProcessToJobObject(_jobHandle, proc.Handle);
-            _processes.Add(proc);
+            for (int i = _processes.Count - 1; i >= 0; i--)
+            {
+                var p = _processes[i];
+                try
+                {
+                    if (p.HasExited)
+                    {
+                        p.Dispose();
+                        _processes.RemoveAt(i);
+                    }
+                }
+                catch
+                {
+                    p.Dispose();
+                    _processes.RemoveAt(i);
+                }
+            }
         }
-
-        return proc;
     }
 
     public void StopAll()
     {
+        List<Process> snapshot;
         lock (_lock)
         {
-            foreach (var proc in _processes)
+            snapshot = new List<Process>(_processes);
+            _processes.Clear();
+        }
+
+        foreach (var proc in snapshot)
+        {
+            try
             {
-                try
+                if (!proc.HasExited)
                 {
-                    if (!proc.HasExited)
-                        proc.Kill(entireProcessTree: true);
-                }
-                catch { }
-                finally
-                {
-                    proc.Dispose();
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(1500);
                 }
             }
-            _processes.Clear();
+            catch { }
+            finally
+            {
+                proc.Dispose();
+            }
         }
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         StopAll();
+
         if (_jobHandle != IntPtr.Zero)
         {
             CloseHandle(_jobHandle);
