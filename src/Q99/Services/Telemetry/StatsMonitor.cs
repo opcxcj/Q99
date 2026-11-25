@@ -11,50 +11,66 @@ public sealed class StatsMonitor : IDisposable
     private readonly HttpClient _http;
     private CancellationTokenSource? _cts;
 
+    private NetworkInterface? _cachedNic;
     private long _baseRx;
     private long _baseTx;
     private long _prevRx;
     private long _prevTx;
     private bool _baselineSet;
     private int? _lastPingMs;
+    private int _pingInFlight;
+    private bool _disposed;
 
     public event Action<TrafficStats>? StatsUpdated;
 
     public StatsMonitor(string tunInterfaceName)
     {
         _tunName = tunInterfaceName;
-        var handler = new SocketsHttpHandler { UseProxy = false };
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            PooledConnectionLifetime = TimeSpan.FromSeconds(30),
+            MaxConnectionsPerServer = 1
+        };
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
     }
 
     public void Start()
     {
+        if (_disposed) return;
         Stop();
+
+        _cachedNic = null;
         _baselineSet = false;
         _lastPingMs = null;
-        _cts = new CancellationTokenSource();
-        _ = RunLoopAsync(_cts.Token);
+
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        _ = RunLoopAsync(cts.Token);
     }
 
     public void Stop()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
-        _cts = null;
+        var cts = Interlocked.Exchange(ref _cts, null);
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
+        _cachedNic = null;
         StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
     {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         int tick = 0;
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                var nic = NetworkInterface.GetAllNetworkInterfaces()
-                    .FirstOrDefault(n => string.Equals(n.Name, _tunName, StringComparison.OrdinalIgnoreCase)
-                                         && n.OperationalStatus == OperationalStatus.Up);
 
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                var nic = ResolveTunInterface();
                 double downSpeed = 0;
                 double upSpeed = 0;
                 long totalRx = 0;
@@ -62,36 +78,60 @@ public sealed class StatsMonitor : IDisposable
 
                 if (nic != null)
                 {
-                    var stats = nic.GetIPStatistics();
-                    long rx = stats.BytesReceived;
-                    long tx = stats.BytesSent;
+                    try
+                    {
+                        var stats = nic.GetIPStatistics();
+                        long rx = stats.BytesReceived;
+                        long tx = stats.BytesSent;
 
-                    if (!_baselineSet)
-                    {
-                        _baseRx = _prevRx = rx;
-                        _baseTx = _prevTx = tx;
-                        _baselineSet = true;
+                        if (!_baselineSet)
+                        {
+                            _baseRx = _prevRx = rx;
+                            _baseTx = _prevTx = tx;
+                            _baselineSet = true;
+                        }
+                        else
+                        {
+                            downSpeed = Math.Max(0, rx - _prevRx);
+                            upSpeed = Math.Max(0, tx - _prevTx);
+                            _prevRx = rx;
+                            _prevTx = tx;
+                            totalRx = Math.Max(0, rx - _baseRx);
+                            totalTx = Math.Max(0, tx - _baseTx);
+                        }
+
+                        if (tick % 5 == 0 && Interlocked.CompareExchange(ref _pingInFlight, 1, 0) == 0)
+                            _ = UpdatePingAsync(ct);
                     }
-                    else
+                    catch
                     {
-                        downSpeed = Math.Max(0, rx - _prevRx);
-                        upSpeed = Math.Max(0, tx - _prevTx);
-                        _prevRx = rx;
-                        _prevTx = tx;
-                        totalRx = Math.Max(0, rx - _baseRx);
-                        totalTx = Math.Max(0, tx - _baseTx);
+                        _cachedNic = null;
                     }
                 }
 
-                if (tick % 5 == 0)
-                    _ = UpdatePingAsync(ct);
-
                 StatsUpdated?.Invoke(new TrafficStats(downSpeed, upSpeed, totalRx, totalTx, _lastPingMs));
                 tick++;
-                await Task.Delay(1000, ct);
             }
-            catch (OperationCanceledException) { break; }
-            catch { await Task.Delay(1000, ct); }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private NetworkInterface? ResolveTunInterface()
+    {
+        if (_cachedNic != null)
+            return _cachedNic;
+
+        try
+        {
+            _cachedNic = NetworkInterface.GetAllNetworkInterfaces()
+                .FirstOrDefault(n =>
+                    string.Equals(n.Name, _tunName, StringComparison.OrdinalIgnoreCase) &&
+                    n.OperationalStatus == OperationalStatus.Up);
+            return _cachedNic;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -100,14 +140,17 @@ public sealed class StatsMonitor : IDisposable
         try
         {
             var sw = Stopwatch.StartNew();
-            using var resp = await _http.GetAsync("http://cp.cloudflare.com/generate_204", ct);
+            using var resp = await _http.GetAsync("http://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
             sw.Stop();
-            if (resp.IsSuccessStatusCode)
-                _lastPingMs = (int)sw.ElapsedMilliseconds;
+            _lastPingMs = resp.IsSuccessStatusCode ? (int)sw.ElapsedMilliseconds : null;
         }
         catch
         {
             _lastPingMs = null;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _pingInFlight, 0);
         }
     }
 
@@ -128,6 +171,8 @@ public sealed class StatsMonitor : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         Stop();
         _http.Dispose();
     }
