@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.0.0)"
+        description: "Release version (e.g. 1.1.0)"
         required: true
-        default: "1.0.0"
+        default: "1.1.0"
         type: string
       create_release:
         description: "Publish GitHub Release automatically"
@@ -141,9 +141,9 @@ jobs:
           Write-Host "Cores ready in bin-cores:"
           Get-ChildItem -Path $coresDir | Format-Table Name, Length
 
-      - name: Build Portable ZIP
+      - name: Build Portable & Lite ZIPs
         shell: pwsh
-        run: ./scripts/build-portable.ps1
+        run: ./scripts/build-portable.ps1 -Version "${{ steps.ver.outputs.clean_ver }}"
 
       - name: Ensure Inno Setup & Build Installer EXE
         shell: pwsh
@@ -153,14 +153,17 @@ jobs:
             choco install innosetup -y --no-progress
           }
           & $iscc "/DMyAppVersion=${{ steps.ver.outputs.clean_ver }}" "installer\setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Q99-${{ steps.ver.outputs.tag_name }}-win-x64
+          if-no-files-found: error
           path: |
-            dist/Q99-Portable-win-x64.zip
-            dist/Q99-Setup-win-x64.exe
+            dist/Q99-Portable-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
+            dist/Q99-Lite-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
+            dist/Q99-Setup-v${{ steps.ver.outputs.clean_ver }}-win-x64.exe
 
       - name: Create GitHub Release
         if: ${{ inputs.create_release }}
@@ -170,6 +173,8 @@ jobs:
           name: Q99 ${{ steps.ver.outputs.tag_name }}
           prerelease: ${{ inputs.prerelease }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            dist/Q99-Portable-win-x64.zip
-            dist/Q99-Setup-win-x64.exe
+            dist/Q99-Portable-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
+            dist/Q99-Lite-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
+            dist/Q99-Setup-v${{ steps.ver.outputs.clean_ver }}-win-x64.exe
