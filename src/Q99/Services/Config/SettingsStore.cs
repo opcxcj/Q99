@@ -7,6 +7,7 @@ namespace Q99.Services.Config;
 public static class SettingsStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly object SaveLock = new();
 
     public static Q99Settings Load()
     {
@@ -26,9 +27,12 @@ public static class SettingsStore
 
     public static void Save(Q99Settings settings)
     {
-        string tempPath = AppPaths.SettingsFile + ".tmp";
-        string json = JsonSerializer.Serialize(settings, JsonOpts);
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, AppPaths.SettingsFile, overwrite: true);
+        lock (SaveLock)
+        {
+            string tempPath = AppPaths.SettingsFile + ".tmp";
+            string json = JsonSerializer.Serialize(settings, JsonOpts);
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, AppPaths.SettingsFile, overwrite: true);
+        }
     }
 }
