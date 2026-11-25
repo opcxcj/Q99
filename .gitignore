@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+dist/
+*.user
+*.suo
+src/Q99/bin-cores/*.exe
+src/Q99/bin-cores/*.dll
+src/Q99/data/
