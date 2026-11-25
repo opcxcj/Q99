@@ -12,6 +12,7 @@ public static class AppPaths
 
     public static string DataDir { get; } = ResolveDataDir();
     public static string RuntimeDir { get; } = EnsureDir(Path.Combine(DataDir, "runtime"));
+    public static string AetherDir { get; } = EnsureDir(Path.Combine(DataDir, "aether"));
     public static string SettingsFile { get; } = Path.Combine(DataDir, "settings.json");
 
     private static string ResolveDataDir()
