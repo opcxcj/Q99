@@ -20,10 +20,13 @@ public static class ThemeManager
         Set(res, "AccentHoverBrush", dark ? "#0EA5E9" : "#1D4ED8");
         Set(res, "AccentSoftBrush", dark ? "#172E4D" : "#EFF6FF");
 
-        // رنگ دکمه اتصال، رینگ و پراگرس‌بار در حالت Connected:
-        // لایت‌مود = آبی (#38BDF8) | دارک‌مود = سفید (#FFFFFF)
+        // حالت Connected:
+        // لایت‌مود = دکمه و پراگرس آبی (#38BDF8) با متن سفید
+        // دارک‌مود = دکمه و پراگرس سفید (#FFFFFF) با متن تیره
         Set(res, "ConnectedProgressBrush", dark ? "#FFFFFF" : "#38BDF8");
-        Set(res, "ConnectedSoftBrush", dark ? "#1E293B" : "#E0F2FE");
+        Set(res, "ConnectedButtonBgBrush", dark ? "#FFFFFF" : "#38BDF8");
+        Set(res, "ConnectedButtonFgBrush", dark ? "#0B1120" : "#FFFFFF");
+        Set(res, "ConnectedButtonSubFgBrush", dark ? "#334155" : "#E0F2FE");
 
         Set(res, "SuccessBrush", dark ? "#34D399" : "#059669");
         Set(res, "SuccessSoftBrush", dark ? "#0D2E29" : "#ECFDF5");
