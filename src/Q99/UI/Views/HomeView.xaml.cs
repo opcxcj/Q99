@@ -27,6 +27,7 @@ public partial class HomeView : UserControl
         _orchestrator.StateChanged += OnStateChanged;
         _orchestrator.ProgressChanged += OnProgressChanged;
         _stats.StatsUpdated += OnStatsUpdated;
+        _stats.ExitAddressUpdated += OnExitAddressUpdated;
 
         Loaded += (_, _) =>
         {
@@ -59,6 +60,24 @@ public partial class HomeView : UserControl
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         Dispatcher.BeginInvoke(() => UpdateStats(stats));
+    }
+
+    private void OnExitAddressUpdated(string? exitText)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (string.IsNullOrWhiteSpace(exitText) || _orchestrator.State != ConnectionState.Connected)
+            {
+                ExitIpBadge.Visibility = Visibility.Collapsed;
+                TxtExitIp.Text = "";
+            }
+            else
+            {
+                TxtExitIp.Text = exitText;
+                ExitIpBadge.Visibility = Visibility.Visible;
+            }
+        });
     }
 
     public void RefreshProfileTitle()
@@ -131,9 +150,11 @@ public partial class HomeView : UserControl
                 label.Text = "CONNECT";
                 label.Foreground = (Brush)res["TextPrimaryBrush"];
                 sub.Text = "Tap to start";
+                sub.Foreground = (Brush)res["TextSecondaryBrush"];
                 ProgressArc.Stroke = (Brush)res["AccentBrush"];
                 PrgConnect.Foreground = (Brush)res["AccentBrush"];
                 TxtTunBadge.Text = $"TUN: {SingBoxConfigBuilder.TunInterfaceName}";
+                ExitIpBadge.Visibility = Visibility.Collapsed;
                 _currentPercent = 0;
                 PrgConnect.Value = 0;
                 UpdateProgressArc(0);
@@ -147,17 +168,20 @@ public partial class HomeView : UserControl
                 label.Text = "CANCEL";
                 label.Foreground = (Brush)res["WarningBrush"];
                 sub.Text = "Connecting...";
+                sub.Foreground = (Brush)res["TextSecondaryBrush"];
                 ProgressArc.Stroke = (Brush)res["WarningBrush"];
                 PrgConnect.Foreground = (Brush)res["WarningBrush"];
+                ExitIpBadge.Visibility = Visibility.Collapsed;
                 UpdateProgressArc(_currentPercent);
                 break;
 
             case ConnectionState.Connected:
-                circle.Background = (Brush)res["ConnectedSoftBrush"];
+                circle.Background = (Brush)res["ConnectedButtonBgBrush"];
                 circle.BorderBrush = (Brush)res["ConnectedProgressBrush"];
                 label.Text = "ON";
-                label.Foreground = (Brush)res["ConnectedProgressBrush"];
+                label.Foreground = (Brush)res["ConnectedButtonFgBrush"];
                 sub.Text = "Tap to disconnect";
+                sub.Foreground = (Brush)res["ConnectedButtonSubFgBrush"];
                 ProgressArc.Stroke = (Brush)res["ConnectedProgressBrush"];
                 PrgConnect.Foreground = (Brush)res["ConnectedProgressBrush"];
                 _currentPercent = 100;
