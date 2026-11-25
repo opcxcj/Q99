@@ -374,13 +374,13 @@
                 <StackPanel>
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1.4*"/>
                             <ColumnDefinition Width="8"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="Psiphon Region (e.g. DE, US)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
-                            <TextBox x:Name="TxtPsiphonRegion" TextChanged="OnAnyChanged"/>
+                            <TextBlock Text="Psiphon Country" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="CmbPsiphonRegion" SelectionChanged="OnAnyChanged"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Psiphon Mode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
@@ -415,8 +415,8 @@
                             </ComboBox>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="Tor Country (e.g. ir)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
-                            <TextBox x:Name="TxtTorCountry" TextChanged="OnAnyChanged"/>
+                            <TextBlock Text="Tor Country" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="CmbTorCountry" SelectionChanged="OnAnyChanged"/>
                         </StackPanel>
                     </Grid>
 
