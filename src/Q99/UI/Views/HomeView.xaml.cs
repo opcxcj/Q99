@@ -133,6 +133,7 @@ public partial class HomeView : UserControl
                 sub.Text = "Tap to start";
                 ProgressArc.Stroke = (Brush)res["AccentBrush"];
                 PrgConnect.Foreground = (Brush)res["AccentBrush"];
+                TxtTunBadge.Text = $"TUN: {SingBoxConfigBuilder.TunInterfaceName}";
                 _currentPercent = 0;
                 PrgConnect.Value = 0;
                 UpdateProgressArc(0);
@@ -152,12 +153,11 @@ public partial class HomeView : UserControl
                 break;
 
             case ConnectionState.Connected:
-                circle.Background = (Brush)res["SuccessSoftBrush"];
-                circle.BorderBrush = (Brush)res["SuccessBrush"];
+                circle.Background = (Brush)res["ConnectedSoftBrush"];
+                circle.BorderBrush = (Brush)res["ConnectedProgressBrush"];
                 label.Text = "ON";
-                label.Foreground = (Brush)res["SuccessBrush"];
+                label.Foreground = (Brush)res["ConnectedProgressBrush"];
                 sub.Text = "Tap to disconnect";
-                // رنگ معکوس درخواستی: آبی در لایت‌مود / سفید در دارک‌مود
                 ProgressArc.Stroke = (Brush)res["ConnectedProgressBrush"];
                 PrgConnect.Foreground = (Brush)res["ConnectedProgressBrush"];
                 _currentPercent = 100;
