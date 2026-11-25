@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -21,11 +22,21 @@ public partial class MainWindow : Window
         InitializeComponent();
         _settings = settings;
 
-        _homeView = new HomeView(_settings, orchestrator, stats);
+        var ver = Assembly.GetExecutingAssembly().GetName().Version;
+        if (ver != null)
+            TxtVersion.Text = $"v{ver.Major}.{ver.Minor}.{ver.Build}";
+
+        _homeView = new HomeView(_settings, orchestrator, stats, OpenSettingsLogs);
         _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged);
 
         UpdateThemePill();
         SelectTab(isHome: true);
+    }
+
+    private void OpenSettingsLogs()
+    {
+        SelectTab(isHome: false);
+        _settingsView.ScrollToLogs();
     }
 
     private void OnSettingsChanged()
@@ -45,12 +56,8 @@ public partial class MainWindow : Window
 
     private void UpdateThemePill()
     {
-        if (BtnThemeToggle.Template.FindName("TxtThemeIcon", BtnThemeToggle) is TextBlock icon &&
-            BtnThemeToggle.Template.FindName("TxtThemeLabel", BtnThemeToggle) is TextBlock label)
-        {
-            icon.Text = _settings.IsDarkMode ? "☀" : "☾";
-            label.Text = _settings.IsDarkMode ? "Light Mode" : "Dark Mode";
-        }
+        TxtThemeIcon.Text = _settings.IsDarkMode ? "☀" : "☾";
+        TxtThemeLabel.Text = _settings.IsDarkMode ? "Light" : "Dark";
     }
 
     private void BtnTabHome_Click(object sender, RoutedEventArgs e) => SelectTab(isHome: true);
@@ -59,17 +66,25 @@ public partial class MainWindow : Window
     private void SelectTab(bool isHome)
     {
         MainContent.Content = isHome ? _homeView : _settingsView;
+        if (isHome) _homeView.RefreshProfileTitle();
 
-        var accent = (Brush)Application.Current.Resources["AccentBrush"];
-        var muted = (Brush)Application.Current.Resources["TextSecondaryBrush"];
+        var res = Application.Current.Resources;
+        var accent = (Brush)res["AccentBrush"];
+        var accentSoft = (Brush)res["AccentSoftBrush"];
+        var muted = (Brush)res["TextSecondaryBrush"];
 
-        if (BtnTabHome.Template.FindName("TxtTabHome", BtnTabHome) is TextBlock tHome &&
-            BtnTabSettings.Template.FindName("TxtTabSettings", BtnTabSettings) is TextBlock tSettings)
+        if (BtnTabHome.Template.FindName("TabBg", BtnTabHome) is Border bgHome &&
+            BtnTabHome.Template.FindName("TxtTabHome", BtnTabHome) is TextBlock tHome &&
+            BtnTabSettings.Template.FindName("TabBg", BtnTabSettings) is Border bgSet &&
+            BtnTabSettings.Template.FindName("TxtTabSettings", BtnTabSettings) is TextBlock tSet)
         {
+            bgHome.Background = isHome ? accentSoft : Brushes.Transparent;
             tHome.Foreground = isHome ? accent : muted;
-            tHome.FontWeight = isHome ? FontWeights.SemiBold : FontWeights.Normal;
-            tSettings.Foreground = isHome ? muted : accent;
-            tSettings.FontWeight = isHome ? FontWeights.Normal : FontWeights.SemiBold;
+            tHome.FontWeight = isHome ? FontWeights.SemiBold : FontWeights.Medium;
+
+            bgSet.Background = isHome ? Brushes.Transparent : accentSoft;
+            tSet.Foreground = isHome ? muted : accent;
+            tSet.FontWeight = isHome ? FontWeights.Medium : FontWeights.SemiBold;
         }
     }
 }
