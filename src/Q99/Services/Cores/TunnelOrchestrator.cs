@@ -31,6 +31,7 @@ public sealed class TunnelOrchestrator : IDisposable
     public TunnelOrchestrator()
     {
         _leakGuard.CleanupStaleRules();
+        ClearGatewayCache(silent: true);
     }
 
     public string GetLogsSnapshot()
@@ -52,6 +53,7 @@ public sealed class TunnelOrchestrator : IDisposable
         try
         {
             ValidateRequiredBinaries(cfg);
+            ClearGatewayCache(silent: true);
 
             ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
             var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, Log);
@@ -114,17 +116,18 @@ public sealed class TunnelOrchestrator : IDisposable
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
         CleanupRuntimeArtifacts();
+        ClearGatewayCache(silent: true);
         ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         ReportProgress(0, "Disconnected");
 
         if (State != ConnectionState.Disconnected)
         {
             SetState(ConnectionState.Disconnected);
-            Log("Disconnected.");
+            Log("Disconnected (gateway cache cleared).");
         }
     }
 
-    public int ClearGatewayCache()
+    public int ClearGatewayCache(bool silent = false)
     {
         int removed = 0;
         if (!Directory.Exists(AppPaths.AetherDir)) return 0;
@@ -138,7 +141,10 @@ public sealed class TunnelOrchestrator : IDisposable
             }
             catch { }
         }
-        Log($"Cleared {removed} cached gateway file(s).");
+
+        if (!silent || removed > 0)
+            Log($"Cleared {removed} cached gateway file(s).");
+
         return removed;
     }
 
