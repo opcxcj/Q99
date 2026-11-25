@@ -13,13 +13,25 @@ public static class SingBoxConfigBuilder
             ? new[] { "172.19.0.1/30" }
             : new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
 
+        string dnsServer = string.IsNullOrWhiteSpace(cfg.TunnelDns)
+            ? "1.1.1.1"
+            : cfg.TunnelDns.Split(',')[0].Trim();
+
         var routeRules = new List<object>
         {
             new { action = "sniff" },
             new { protocol = "dns", action = "hijack-dns" },
             new
             {
-                process_name = new[] { "aether.exe", "psiphon-tunnel-core.exe", "lyrebird.exe" },
+                process_name = new[]
+                {
+                    "aether.exe",
+                    "psiphon-tunnel-core.exe",
+                    "lyrebird.exe",
+                    "obfs4proxy.exe",
+                    "snowflake-client.exe",
+                    "webtunnel-client.exe"
+                },
                 outbound = "direct-out"
             },
             new { ip_is_private = true, outbound = "direct-out" }
@@ -42,7 +54,7 @@ public static class SingBoxConfigBuilder
                     {
                         tag = "tunnel-dns",
                         type = "udp",
-                        server = "1.1.1.1",
+                        server = dnsServer,
                         detour = "proxy-out"
                     }
                 },
