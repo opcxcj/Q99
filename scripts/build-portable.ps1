@@ -34,6 +34,8 @@ function Publish-Package([string]$FolderName, [string]$ZipName, [bool]$SelfConta
       --self-contained $scFlag `
       -p:Version=$Version `
       -p:PublishSingleFile=true `
+      -p:EnableCompressionInSingleFile=$scFlag `
+      -p:IncludeNativeLibrariesForSelfExtract=$scFlag `
       -p:DebugType=None `
       -p:DebugSymbols=false `
       -o $OutDir
