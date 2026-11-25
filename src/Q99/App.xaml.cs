@@ -29,12 +29,13 @@ public partial class App : Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            SafeCleanup();
+            try { Stats?.Stop(); } catch { }
+            try { Orchestrator?.Disconnect(); } catch { }
             MessageBox.Show($"Unexpected error:\n{args.Exception.Message}", "Q99 Error", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeCleanup();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeDispose();
 
         var settings = SettingsStore.Load();
         ThemeManager.ApplyTheme(settings.IsDarkMode);
@@ -47,7 +48,7 @@ public partial class App : Application
         mainWindow.Show();
     }
 
-    private void SafeCleanup()
+    private void SafeDispose()
     {
         try { Stats?.Dispose(); } catch { }
         try { Orchestrator?.Dispose(); } catch { }
@@ -55,7 +56,7 @@ public partial class App : Application
 
     private void OnExit(object sender, ExitEventArgs e)
     {
-        SafeCleanup();
+        SafeDispose();
 
         if (_ownsMutex && _instanceMutex != null)
         {
