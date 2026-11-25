@@ -12,16 +12,20 @@ public partial class HomeView : UserControl
     private readonly Q99Settings _settings;
     private readonly TunnelOrchestrator _orchestrator;
     private readonly StatsMonitor _stats;
+    private readonly Action _openSettingsLogs;
     private CancellationTokenSource? _connectCts;
+    private int _currentPercent;
 
-    public HomeView(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats)
+    public HomeView(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats, Action openSettingsLogs)
     {
         InitializeComponent();
         _settings = settings;
         _orchestrator = orchestrator;
         _stats = stats;
+        _openSettingsLogs = openSettingsLogs;
 
         _orchestrator.StateChanged += OnStateChanged;
+        _orchestrator.ProgressChanged += OnProgressChanged;
         _stats.StatsUpdated += OnStatsUpdated;
 
         Loaded += (_, _) =>
@@ -37,19 +41,37 @@ public partial class HomeView : UserControl
         Dispatcher.BeginInvoke(() => ApplyState(state));
     }
 
+    private void OnProgressChanged(ConnectionProgress progress)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _currentPercent = progress.Percent;
+            PrgConnect.Value = progress.Percent;
+            TxtStage.Text = progress.Stage;
+            UpdateProgressArc(progress.Percent);
+        });
+    }
+
     private void OnStatsUpdated(TrafficStats stats)
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         Dispatcher.BeginInvoke(() => UpdateStats(stats));
     }
 
-    public void RefreshProfileTitle() => TxtProfileName.Text = _settings.GetActiveProfileTitle();
+    public void RefreshProfileTitle()
+    {
+        TxtProfileName.Text = _settings.GetActiveProfileTitle();
+        TxtGuardBadge.Text = _settings.EnableDnsLeakGuard ? "Guard: ON" : "Guard: OFF";
+    }
+
     public void RefreshVisualState() => ApplyState(_orchestrator.State);
 
     private async void BtnConnect_Click(object sender, RoutedEventArgs e)
     {
         if (_orchestrator.State == ConnectionState.Disconnected)
         {
+            ErrorBanner.Visibility = Visibility.Collapsed;
             DisposeConnectCts();
             _connectCts = new CancellationTokenSource();
             try
@@ -57,10 +79,17 @@ public partial class HomeView : UserControl
                 await _orchestrator.ConnectAsync(_settings, _connectCts.Token);
                 _stats.Start();
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                TxtStage.Text = "Connection cancelled.";
+            }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Q99 Connection Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                TxtErrorMessage.Text = ex.Message;
+                ErrorBanner.Visibility = Visibility.Visible;
+                TxtStage.Text = "Failed to connect";
+                UpdateProgressArc(0);
+                PrgConnect.Value = 0;
             }
         }
         else
@@ -71,6 +100,9 @@ public partial class HomeView : UserControl
             _orchestrator.Disconnect();
         }
     }
+
+    private void BtnViewLogs_Click(object sender, RoutedEventArgs e) => _openSettingsLogs();
+    private void BtnDismissError_Click(object sender, RoutedEventArgs e) => ErrorBanner.Visibility = Visibility.Collapsed;
 
     private void DisposeConnectCts()
     {
@@ -83,35 +115,95 @@ public partial class HomeView : UserControl
     {
         var circle = BtnConnect.Template.FindName("CircleBorder", BtnConnect) as Border;
         var label = BtnConnect.Template.FindName("TxtCircleLabel", BtnConnect) as TextBlock;
-        if (circle == null || label == null) return;
+        var sub = BtnConnect.Template.FindName("TxtCircleSub", BtnConnect) as TextBlock;
+        if (circle == null || label == null || sub == null) return;
 
         var res = Application.Current.Resources;
         switch (state)
         {
             case ConnectionState.Disconnected:
-                circle.Background = (Brush)res["CircleOffFillBrush"];
-                circle.BorderBrush = (Brush)res["CircleOffBorderBrush"];
-                label.Text = "OFF";
+                circle.Background = (Brush)res["SurfaceBrush"];
+                circle.BorderBrush = (Brush)res["BorderBrush"];
+                label.Text = "CONNECT";
                 label.Foreground = (Brush)res["TextPrimaryBrush"];
-                TxtStatus.Text = "Disconnected";
+                sub.Text = "Tap to start";
+                ProgressArc.Stroke = (Brush)res["AccentBrush"];
+                PrgConnect.Foreground = (Brush)res["AccentBrush"];
+                _currentPercent = 0;
+                PrgConnect.Value = 0;
+                UpdateProgressArc(0);
+                if (ErrorBanner.Visibility != Visibility.Visible)
+                    TxtStage.Text = "Ready";
                 break;
 
             case ConnectionState.Connecting:
-                circle.Background = (Brush)res["CircleConnectingFillBrush"];
-                circle.BorderBrush = (Brush)res["CircleConnectingBorderBrush"];
-                label.Text = "...";
-                label.Foreground = (Brush)res["TextPrimaryBrush"];
-                TxtStatus.Text = "Connecting...";
+                circle.Background = (Brush)res["WarningSoftBrush"];
+                circle.BorderBrush = (Brush)res["WarningBrush"];
+                label.Text = "CANCEL";
+                label.Foreground = (Brush)res["WarningBrush"];
+                sub.Text = "Connecting...";
+                ProgressArc.Stroke = (Brush)res["WarningBrush"];
+                PrgConnect.Foreground = (Brush)res["WarningBrush"];
+                UpdateProgressArc(_currentPercent);
                 break;
 
             case ConnectionState.Connected:
-                circle.Background = (Brush)res["CircleOnFillBrush"];
-                circle.BorderBrush = (Brush)res["CircleOnBorderBrush"];
+                circle.Background = (Brush)res["SuccessSoftBrush"];
+                circle.BorderBrush = (Brush)res["SuccessBrush"];
                 label.Text = "ON";
-                label.Foreground = (Brush)res["AccentBrush"];
-                TxtStatus.Text = "Connected";
+                label.Foreground = (Brush)res["SuccessBrush"];
+                sub.Text = "Tap to disconnect";
+                ProgressArc.Stroke = (Brush)res["SuccessBrush"];
+                PrgConnect.Foreground = (Brush)res["SuccessBrush"];
+                _currentPercent = 100;
+                PrgConnect.Value = 100;
+                UpdateProgressArc(100);
+                TxtStage.Text = "Verified & Protected";
                 break;
         }
+    }
+
+    private void UpdateProgressArc(double percent)
+    {
+        if (percent <= 0)
+        {
+            ProgressArc.Data = Geometry.Empty;
+            return;
+        }
+
+        const double cx = 92.0;
+        const double cy = 92.0;
+        const double radius = 90.0;
+
+        if (percent >= 100)
+        {
+            ProgressArc.Data = new EllipseGeometry(new Point(cx, cy), radius, radius);
+            return;
+        }
+
+        double angle = Math.Clamp(percent, 0, 99.9) * 3.6;
+        double rad = (angle - 90.0) * Math.PI / 180.0;
+        double endX = cx + radius * Math.Cos(rad);
+        double endY = cy + radius * Math.Sin(rad);
+        bool isLargeArc = angle > 180.0;
+
+        var fig = new PathFigure
+        {
+            StartPoint = new Point(cx, cy - radius),
+            IsClosed = false
+        };
+        fig.Segments.Add(new ArcSegment(
+            new Point(endX, endY),
+            new Size(radius, radius),
+            0,
+            isLargeArc,
+            SweepDirection.Clockwise,
+            true));
+
+        var geo = new PathGeometry();
+        geo.Figures.Add(fig);
+        geo.Freeze();
+        ProgressArc.Data = geo;
     }
 
     private void UpdateStats(TrafficStats s)
