@@ -55,7 +55,7 @@
             </Grid>
         </Border>
 
-        <!-- Center Connection Ring + Progress Bar -->
+        <!-- Center Connection Ring + Progress Bar + Exit IP -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
             <Grid Width="184" Height="184" HorizontalAlignment="Center">
                 <Ellipse Width="180" Height="180"
@@ -105,7 +105,7 @@
                 </Button>
             </Grid>
 
-            <StackPanel x:Name="ProgressPanel" Width="250" Margin="0,16,0,0">
+            <StackPanel x:Name="ProgressPanel" Width="250" Margin="0,14,0,0">
                 <ProgressBar x:Name="PrgConnect"
                              Height="6"
                              Minimum="0"
@@ -119,9 +119,26 @@
                            FontSize="12"
                            FontWeight="Medium"
                            HorizontalAlignment="Center"
-                           Margin="0,8,0,0"
+                           Margin="0,7,0,0"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
             </StackPanel>
+
+            <!-- Exit IP Pill (shown when Connected) -->
+            <Border x:Name="ExitIpBadge"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,5"
+                    Margin="0,10,0,0">
+                <TextBlock x:Name="TxtExitIp"
+                           Text="Resolving IP..."
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </Border>
         </StackPanel>
 
         <!-- Error Alert Banner -->
