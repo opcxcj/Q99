@@ -17,6 +17,10 @@ dotnet publish $Proj `
   -p:DebugSymbols=false `
   -o $OutDir
 
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet publish failed with exit code $LASTEXITCODE"
+}
+
 New-Item -ItemType File -Path (Join-Path $OutDir "portable.flag") -Force | Out-Null
 
 $CoresDest = Join-Path $OutDir "bin-cores"
