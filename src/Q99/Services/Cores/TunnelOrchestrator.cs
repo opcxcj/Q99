@@ -1,10 +1,15 @@
+using System.Diagnostics;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Security;
 
 namespace Q99.Services.Cores;
+
+public sealed record ConnectionProgress(int Percent, string Stage);
 
 public sealed class TunnelOrchestrator : IDisposable
 {
@@ -13,11 +18,13 @@ public sealed class TunnelOrchestrator : IDisposable
     private readonly ProcessSupervisor _supervisor = new();
     private readonly LeakGuard _leakGuard = new();
     private readonly Queue<string> _logs = new(MaxLogLines + 1);
+    private readonly Queue<string> _recentErrors = new(8);
     private readonly object _logLock = new();
     private bool _disposed;
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
     public event Action<ConnectionState>? StateChanged;
+    public event Action<ConnectionProgress>? ProgressChanged;
     public event Action? LogsUpdated;
 
     public TunnelOrchestrator()
@@ -36,42 +43,56 @@ public sealed class TunnelOrchestrator : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (State != ConnectionState.Disconnected) return;
 
+        lock (_logLock) _recentErrors.Clear();
         SetState(ConnectionState.Connecting);
+        ReportProgress(10, "Checking core binaries...");
+
         try
         {
             ValidateRequiredBinaries(cfg);
 
-            int targetSocksPort = AetherRunner.Start(_supervisor, cfg, Log);
+            ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
+            var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, Log);
 
-            // حالت‌هایی که خروجی نهایی‌شان TCP-only است (مثل Tor از طریق WARP یا Tor Only)
             bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether &&
                              cfg.TorStyle != TorRoutingStyle.TorThenWarp;
 
-            var timeout = cfg.Mode == CoreMode.TorViaAether
-                ? TimeSpan.FromSeconds(90)
-                : TimeSpan.FromSeconds(Math.Max(45, cfg.MasqueStartupSecs + 20));
+            var handshakeTimeout = cfg.Mode == CoreMode.TorViaAether
+                ? TimeSpan.FromSeconds(110)
+                : cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst
+                    ? TimeSpan.FromSeconds(75)
+                    : TimeSpan.FromSeconds(Math.Max(50, cfg.MasqueStartupSecs + 25));
 
-            await WaitForPortAsync(targetSocksPort, timeout, ct);
+            ReportProgress(42, "Waiting for local SOCKS5 listener...");
+            await WaitForPortAsync(aetherProc, targetSocksPort, TimeSpan.FromSeconds(25), ct);
+
+            ReportProgress(65, "Verifying real tunnel connectivity...");
+            await VerifySocksConnectivityAsync(aetherProc, targetSocksPort, handshakeTimeout, ct);
 
             if (cfg.EnableDnsLeakGuard)
             {
+                ReportProgress(82, "Applying DNS leak firewall guard...");
                 Log("Applying DNS leak firewall guard...");
                 _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName);
             }
 
+            ReportProgress(90, "Starting sing-box TUN interface...");
             string sbPath = Path.Combine(AppPaths.RuntimeDir, "sing-box.json");
             string sbJson = SingBoxConfigBuilder.BuildJson(cfg, targetSocksPort, isTcpOnly);
             await File.WriteAllTextAsync(sbPath, sbJson, ct);
 
-            Log("Starting sing-box TUN...");
-            _supervisor.StartManaged(
+            var sbProc = _supervisor.StartManaged(
                 Path.Combine(AppPaths.CoresDir, "sing-box.exe"),
                 new[] { "run", "-c", sbPath },
                 AppPaths.CoresDir,
                 m => Log($"[sing-box] {m}"));
 
+            ReportProgress(95, "Waiting for Q99Tun adapter...");
+            await WaitForTunAdapterAsync(aetherProc, sbProc, TimeSpan.FromSeconds(10), ct);
+
+            ReportProgress(100, "Connected");
             SetState(ConnectionState.Connected);
-            Log("Q99 tunnel is active.");
+            Log("Q99 tunnel verified and active.");
         }
         catch
         {
@@ -85,6 +106,7 @@ public sealed class TunnelOrchestrator : IDisposable
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
         CleanupRuntimeArtifacts();
+        ReportProgress(0, "Disconnected");
 
         if (State != ConnectionState.Disconnected)
         {
@@ -147,12 +169,14 @@ public sealed class TunnelOrchestrator : IDisposable
             throw new FileNotFoundException($"Required file missing in bin-cores/: {file}", full);
     }
 
-    private static async Task WaitForPortAsync(int port, TimeSpan timeout, CancellationToken ct)
+    private async Task WaitForPortAsync(Process proc, int port, TimeSpan timeout, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();
+            ThrowIfExited(proc, "Core");
+
             try
             {
                 using var tcp = new TcpClient();
@@ -161,10 +185,158 @@ public sealed class TunnelOrchestrator : IDisposable
             }
             catch (SocketException)
             {
-                await Task.Delay(350, ct);
+                await Task.Delay(300, ct);
             }
         }
-        throw new TimeoutException($"Core did not open port 127.0.0.1:{port} in time.");
+        throw new TimeoutException($"Core did not open local port 127.0.0.1:{port} in time.{FormatRecentHint()}");
+    }
+
+    private async Task VerifySocksConnectivityAsync(Process proc, int socksPort, TimeSpan timeout, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        int attempt = 0;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            ThrowIfExited(proc, "Core");
+
+            attempt++;
+            int progress = Math.Min(80, 65 + Math.Min(14, attempt * 2));
+            ReportProgress(progress, $"Verifying internet through tunnel (try {attempt})...");
+
+            string host = attempt % 2 == 1 ? "cp.cloudflare.com" : "www.gstatic.com";
+            if (await ProbeHttpThroughSocks5Async(socksPort, host, 80, "/generate_204", ct))
+            {
+                Log($"Connectivity probe succeeded via {host} (attempt {attempt}).");
+                return;
+            }
+
+            await Task.Delay(1200, ct);
+        }
+
+        throw new TimeoutException(
+            $"Core started but could not reach the internet within {timeout.TotalSeconds:0}s.{FormatRecentHint()}");
+    }
+
+    private static async Task<bool> ProbeHttpThroughSocks5Async(
+        int socksPort, string targetHost, int targetPort, string path, CancellationToken ct)
+    {
+        using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        probeCts.CancelAfter(TimeSpan.FromSeconds(7));
+
+        try
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync("127.0.0.1", socksPort, probeCts.Token);
+            using var stream = tcp.GetStream();
+
+            // 1. SOCKS5 Greeting (No-Auth)
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, probeCts.Token);
+            byte[] greet = new byte[2];
+            await stream.ReadExactlyAsync(greet, probeCts.Token);
+            if (greet[0] != 0x05 || greet[1] != 0x00)
+                return false;
+
+            // 2. SOCKS5 CONNECT با ATYP=0x03 (ارسال دامنه به هسته بدون نیاز به DNS لوکال)
+            byte[] hostBytes = Encoding.ASCII.GetBytes(targetHost);
+            byte[] req = new byte[4 + 1 + hostBytes.Length + 2];
+            req[0] = 0x05;
+            req[1] = 0x01;
+            req[2] = 0x00;
+            req[3] = 0x03;
+            req[4] = (byte)hostBytes.Length;
+            Buffer.BlockCopy(hostBytes, 0, req, 5, hostBytes.Length);
+            req[^2] = (byte)(targetPort >> 8);
+            req[^1] = (byte)(targetPort & 0xFF);
+            await stream.WriteAsync(req, probeCts.Token);
+
+            // 3. SOCKS5 Reply
+            byte[] head = new byte[4];
+            await stream.ReadExactlyAsync(head, probeCts.Token);
+            if (head[0] != 0x05 || head[1] != 0x00)
+                return false;
+
+            int addrLen;
+            if (head[3] == 0x01) addrLen = 4;
+            else if (head[3] == 0x04) addrLen = 16;
+            else if (head[3] == 0x03)
+            {
+                byte[] lenBuf = new byte[1];
+                await stream.ReadExactlyAsync(lenBuf, probeCts.Token);
+                addrLen = lenBuf[0];
+            }
+            else return false;
+
+            byte[] tail = new byte[addrLen + 2];
+            await stream.ReadExactlyAsync(tail, probeCts.Token);
+
+            // 4. Lightweight HTTP 204 check
+            string httpReq = $"GET {path} HTTP/1.1\r\nHost: {targetHost}\r\nUser-Agent: Q99-Probe\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(httpReq), probeCts.Token);
+
+            byte[] buf = new byte[64];
+            int read = await stream.ReadAsync(buf, probeCts.Token);
+            if (read <= 0) return false;
+
+            string line = Encoding.ASCII.GetString(buf, 0, read);
+            return line.StartsWith("HTTP/1.", StringComparison.OrdinalIgnoreCase) &&
+                   (line.Contains(" 204 ") || line.Contains(" 200 "));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task WaitForTunAdapterAsync(Process aetherProc, Process sbProc, TimeSpan timeout, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            ThrowIfExited(aetherProc, "Aether");
+            ThrowIfExited(sbProc, "sing-box");
+
+            bool up = NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                string.Equals(n.Name, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase) &&
+                n.OperationalStatus == OperationalStatus.Up);
+
+            if (up) return;
+            await Task.Delay(300, ct);
+        }
+        throw new TimeoutException($"TUN adapter '{SingBoxConfigBuilder.TunInterfaceName}' did not come up.{FormatRecentHint()}");
+    }
+
+    private void ThrowIfExited(Process proc, string name)
+    {
+        try
+        {
+            if (proc.HasExited)
+                throw new InvalidOperationException($"{name} stopped unexpectedly (exit code {proc.ExitCode}).{FormatRecentHint()}");
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch { }
+    }
+
+    private string FormatRecentHint()
+    {
+        lock (_logLock)
+        {
+            if (_recentErrors.Count == 0) return "";
+            return "\n\nRecent logs:\n" + string.Join(Environment.NewLine, _recentErrors);
+        }
     }
 
     private void SetState(ConnectionState state)
@@ -172,6 +344,9 @@ public sealed class TunnelOrchestrator : IDisposable
         State = state;
         StateChanged?.Invoke(state);
     }
+
+    private void ReportProgress(int percent, string stage) =>
+        ProgressChanged?.Invoke(new ConnectionProgress(percent, stage));
 
     private void Log(string line)
     {
@@ -183,6 +358,10 @@ public sealed class TunnelOrchestrator : IDisposable
             if (_logs.Count >= MaxLogLines)
                 _logs.Dequeue();
             _logs.Enqueue(entry);
+
+            if (_recentErrors.Count >= 6)
+                _recentErrors.Dequeue();
+            _recentErrors.Enqueue(line);
         }
         LogsUpdated?.Invoke();
     }
