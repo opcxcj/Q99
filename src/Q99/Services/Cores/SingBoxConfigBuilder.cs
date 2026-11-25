@@ -17,7 +17,6 @@ public static class SingBoxConfigBuilder
             ? "1.1.1.1"
             : cfg.TunnelDns.Split(',')[0].Trim();
 
-        // در حالت Tor-Exit (چون SOCKS5 تور از UDP پشتیبانی نمی‌کند) DNS حتماً باید TCP باشد
         string dnsType = isTcpOnlyCore ? "tcp" : "udp";
 
         var routeRules = new List<object>
@@ -49,7 +48,7 @@ public static class SingBoxConfigBuilder
 
         var config = new
         {
-            log = new { level = "warn", timestamp = true },
+            log = new { level = "info", timestamp = true },
             dns = new
             {
                 servers = new object[]
