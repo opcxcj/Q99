@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace Q99.Services.Config;
 
 public static class AppPaths
