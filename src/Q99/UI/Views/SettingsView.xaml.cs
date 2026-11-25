@@ -12,6 +12,68 @@ namespace Q99.UI.Views;
 
 public partial class SettingsView : UserControl
 {
+    private sealed record CountryOption(string Code, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static readonly CountryOption[] PsiphonCountries =
+    {
+        new("", "Auto (Best)"),
+        new("DE", "DE — Germany"),
+        new("US", "US — United States"),
+        new("NL", "NL — Netherlands"),
+        new("GB", "GB — United Kingdom"),
+        new("CH", "CH — Switzerland"),
+        new("SE", "SE — Sweden"),
+        new("FI", "FI — Finland"),
+        new("NO", "NO — Norway"),
+        new("FR", "FR — France"),
+        new("CA", "CA — Canada"),
+        new("SG", "SG — Singapore"),
+        new("JP", "JP — Japan"),
+        new("AU", "AU — Australia"),
+        new("AT", "AT — Austria"),
+        new("BE", "BE — Belgium"),
+        new("BG", "BG — Bulgaria"),
+        new("BR", "BR — Brazil"),
+        new("CZ", "CZ — Czechia"),
+        new("DK", "DK — Denmark"),
+        new("EE", "EE — Estonia"),
+        new("ES", "ES — Spain"),
+        new("HK", "HK — Hong Kong"),
+        new("HR", "HR — Croatia"),
+        new("HU", "HU — Hungary"),
+        new("ID", "ID — Indonesia"),
+        new("IE", "IE — Ireland"),
+        new("IN", "IN — India"),
+        new("IT", "IT — Italy"),
+        new("KR", "KR — South Korea"),
+        new("LV", "LV — Latvia"),
+        new("PL", "PL — Poland"),
+        new("PT", "PT — Portugal"),
+        new("RO", "RO — Romania"),
+        new("RS", "RS — Serbia"),
+        new("SK", "SK — Slovakia"),
+        new("TR", "TR — Turkey"),
+        new("AE", "AE — UAE"),
+        new("UA", "UA — Ukraine")
+    };
+
+    private static readonly CountryOption[] TorCountries =
+    {
+        new("", "Auto (Default)"),
+        new("ir", "ir — Iran"),
+        new("cn", "cn — China"),
+        new("ru", "ru — Russia"),
+        new("tm", "tm — Turkmenistan"),
+        new("by", "by — Belarus"),
+        new("ae", "ae — UAE"),
+        new("eg", "eg — Egypt"),
+        new("tr", "tr — Turkey"),
+        new("vn", "vn — Vietnam")
+    };
+
     private static readonly string[] ScanModes = { "turbo", "balanced", "thorough", "stealth", "ironclad" };
     private static readonly string[] NoizeProfiles = { "auto", "firewall", "gfw", "light", "balanced", "aggressive", "off" };
     private static readonly string[] EchModes = { "off", "auto", "custom" };
@@ -35,6 +97,9 @@ public partial class SettingsView : UserControl
         _settings = settings;
         _orchestrator = orchestrator;
         _onChanged = onChanged;
+
+        CmbPsiphonRegion.ItemsSource = PsiphonCountries;
+        CmbTorCountry.ItemsSource = TorCountries;
 
         _logTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -154,11 +219,11 @@ public partial class SettingsView : UserControl
         CmbAetherLogLevel.SelectedIndex = IndexOfOrDefault(LogLevels, _settings.AetherLogLevel, 2);
         ChkAutoReprovision.IsChecked = _settings.AutoReprovision;
 
-        TxtPsiphonRegion.Text = _settings.PsiphonRegion;
+        CmbPsiphonRegion.SelectedIndex = FindCountryIndex(PsiphonCountries, _settings.PsiphonRegion);
         CmbPsiphonMode.SelectedIndex = Math.Clamp((int)_settings.PsiphonTransportMode, 0, CmbPsiphonMode.Items.Count - 1);
         CmbTorStyle.SelectedIndex = Math.Clamp((int)_settings.TorStyle, 0, CmbTorStyle.Items.Count - 1);
         CmbTorBridgeMode.SelectedIndex = Math.Clamp((int)_settings.TorBridgesMode, 0, CmbTorBridgeMode.Items.Count - 1);
-        TxtTorCountry.Text = _settings.TorCountry;
+        CmbTorCountry.SelectedIndex = FindCountryIndex(TorCountries, _settings.TorCountry);
         TxtTorBridges.Text = _settings.TorCustomBridges;
 
         ChkDnsGuard.IsChecked = _settings.EnableDnsLeakGuard;
@@ -170,6 +235,10 @@ public partial class SettingsView : UserControl
     private void OnAnyChanged(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+
+        var oldMode = _settings.Mode;
+        var oldProto = _settings.AetherProto;
+        var oldIp = _settings.IpMode;
 
         _settings.Mode = (CoreMode)Math.Max(0, CmbCoreMode.SelectedIndex);
         _settings.AetherProto = (AetherProtocol)Math.Max(0, CmbAetherProto.SelectedIndex);
@@ -237,15 +306,18 @@ public partial class SettingsView : UserControl
         _settings.AetherLogLevel = ValueAt(LogLevels, CmbAetherLogLevel.SelectedIndex, "info");
         _settings.AutoReprovision = ChkAutoReprovision.IsChecked == true;
 
-        _settings.PsiphonRegion = TxtPsiphonRegion.Text.Trim();
+        _settings.PsiphonRegion = (CmbPsiphonRegion.SelectedItem as CountryOption)?.Code ?? "";
         _settings.PsiphonTransportMode = (PsiphonMode)Math.Max(0, CmbPsiphonMode.SelectedIndex);
         _settings.TorStyle = (TorRoutingStyle)Math.Max(0, CmbTorStyle.SelectedIndex);
         _settings.TorBridgesMode = (TorBridgeMode)Math.Max(0, CmbTorBridgeMode.SelectedIndex);
-        _settings.TorCountry = TxtTorCountry.Text.Trim();
+        _settings.TorCountry = (CmbTorCountry.SelectedItem as CountryOption)?.Code ?? "";
         _settings.TorCustomBridges = TxtTorBridges.Text;
 
         _settings.EnableDnsLeakGuard = ChkDnsGuard.IsChecked == true;
         _settings.BlockIpv6Traffic = ChkBlockIpv6.IsChecked == true;
+
+        if (oldMode != _settings.Mode || oldProto != _settings.AetherProto || oldIp != _settings.IpMode)
+            _orchestrator.ClearGatewayCache(silent: true);
 
         _settingsDirty = true;
         _saveDebounceTimer.Stop();
@@ -284,6 +356,13 @@ public partial class SettingsView : UserControl
     private void BtnCopyLogs_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(_orchestrator.GetLogsSnapshot());
+    }
+
+    private static int FindCountryIndex(CountryOption[] list, string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return 0;
+        int idx = Array.FindIndex(list, c => string.Equals(c.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+        return idx >= 0 ? idx : 0;
     }
 
     private static int IndexOfOrDefault(string[] arr, string? val, int fallback)
