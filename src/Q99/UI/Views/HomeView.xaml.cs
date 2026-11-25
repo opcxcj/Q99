@@ -62,6 +62,7 @@ public partial class HomeView : UserControl
     public void RefreshProfileTitle()
     {
         TxtProfileName.Text = _settings.GetActiveProfileTitle();
+        TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
         TxtGuardBadge.Text = _settings.EnableDnsLeakGuard ? "Guard: ON" : "Guard: OFF";
     }
 
@@ -77,7 +78,8 @@ public partial class HomeView : UserControl
             try
             {
                 await _orchestrator.ConnectAsync(_settings, _connectCts.Token);
-                _stats.Start();
+                TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
+                _stats.Start(_orchestrator.ActiveTunInterfaceName);
             }
             catch (OperationCanceledException)
             {
