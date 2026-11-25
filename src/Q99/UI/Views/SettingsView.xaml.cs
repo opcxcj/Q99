@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Cores;
@@ -10,10 +12,22 @@ namespace Q99.UI.Views;
 
 public partial class SettingsView : UserControl
 {
+    private static readonly string[] ScanModes = { "turbo", "balanced", "thorough", "stealth", "ironclad" };
+    private static readonly string[] NoizeProfiles = { "auto", "firewall", "gfw", "light", "balanced", "aggressive", "off" };
+    private static readonly string[] EchModes = { "off", "auto", "custom" };
+    private static readonly string[] AlpsModes = { "", "new", "old" };
+    private static readonly string[] PerfProfiles = { "low", "medium", "high" };
+    private static readonly string[] LogLevels = { "error", "warn", "info", "debug" };
+
     private readonly Q99Settings _settings;
     private readonly TunnelOrchestrator _orchestrator;
     private readonly Action _onChanged;
+    private readonly DispatcherTimer _logTimer;
+    private readonly DispatcherTimer _saveDebounceTimer;
+
     private bool _loading = true;
+    private bool _logsDirty = true;
+    private bool _settingsDirty;
 
     public SettingsView(Q99Settings settings, TunnelOrchestrator orchestrator, Action onChanged)
     {
@@ -22,23 +36,130 @@ public partial class SettingsView : UserControl
         _orchestrator = orchestrator;
         _onChanged = onChanged;
 
-        _orchestrator.LogReceived += _ => Dispatcher.Invoke(RefreshLogs);
+        // بروزرسانی لاگ به صورت محدودشده (حداکثر هر 300ms و فقط وقتی صفحه دیده می‌شود) برای جلوگیری از فشار GPU/حافظه
+        _logTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(300)
+        };
+        _logTimer.Tick += (_, _) =>
+        {
+            _logTimer.Stop();
+            if (IsVisible && _logsDirty)
+                RefreshLogs();
+        };
+
+        // ذخیره با تاخیر برای جلوگیری از نوشتن مداوم روی هارد هنگام تایپ
+        _saveDebounceTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _saveDebounceTimer.Tick += (_, _) => FlushSave();
+
+        _orchestrator.LogsUpdated += OnLogsUpdated;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && _logsDirty)
+                RefreshLogs();
+            else if (!IsVisible)
+                FlushSave();
+        };
+        Unloaded += (_, _) => FlushSave();
+
         LoadFromSettings();
-        RefreshLogs();
+    }
+
+    private void OnLogsUpdated()
+    {
+        _logsDirty = true;
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsVisible && !_logTimer.IsEnabled)
+                _logTimer.Start();
+        });
     }
 
     private void LoadFromSettings()
     {
         _loading = true;
-        CmbCoreMode.SelectedIndex = (int)_settings.Mode;
-        CmbAetherProto.SelectedIndex = (int)_settings.AetherProto;
-        CmbScanMode.SelectedIndex = _settings.ScanMode == "turbo" ? 1 : 0;
-        ChkNoize.IsChecked = _settings.EnableFirewallNoize;
-        ChkForceIPv4.IsChecked = _settings.ForceIPv4Endpoints;
-        CmbTorStyle.SelectedIndex = (int)_settings.TorStyle;
+
+        CmbCoreMode.SelectedIndex = Math.Clamp((int)_settings.Mode, 0, CmbCoreMode.Items.Count - 1);
+        CmbAetherProto.SelectedIndex = Math.Clamp((int)_settings.AetherProto, 0, CmbAetherProto.Items.Count - 1);
+        CmbScanMode.SelectedIndex = IndexOfOrDefault(ScanModes, _settings.ScanMode, 1);
+        CmbIpMode.SelectedIndex = Math.Clamp((int)_settings.IpMode, 0, CmbIpMode.Items.Count - 1);
+        CmbNoizeProfile.SelectedIndex = IndexOfOrDefault(NoizeProfiles, _settings.NoizeProfile, 0);
+        ChkQuickReconnect.IsChecked = _settings.QuickReconnect;
+
+        ChkFragment.IsChecked = _settings.EnableFirewallNoize;
+        TxtFragmentSize.Text = _settings.FragmentSize;
+        TxtFragmentDelay.Text = _settings.FragmentDelay;
+        ChkDisableQuicV2.IsChecked = _settings.DisableQuicV2;
+        ChkNoDataCheck.IsChecked = _settings.NoDataCheck;
+
+        TxtPeer.Text = _settings.PeerOverride;
+        TxtH2Peer.Text = _settings.H2PeerOverride;
+        TxtGoolPeer.Text = _settings.GoolInnerPeer;
+        TxtWiwOuter.Text = _settings.WiwOuterPeer;
+        TxtWiwInner.Text = _settings.WiwInnerPeer;
+        TxtMimOuter.Text = _settings.MimOuterPeer;
+        TxtMimInner.Text = _settings.MimInnerPeer;
+        TxtKeepalive.Text = _settings.WgKeepaliveSecs.ToString(CultureInfo.InvariantCulture);
+        TxtStartupSecs.Text = _settings.MasqueStartupSecs.ToString(CultureInfo.InvariantCulture);
+        TxtValidateSecs.Text = _settings.ValidateSecs.ToString(CultureInfo.InvariantCulture);
+        TxtReconnectSecs.Text = _settings.ReconnectSecs.ToString(CultureInfo.InvariantCulture);
+
+        TxtMasqueSni.Text = _settings.MasqueSni;
+        CmbEchMode.SelectedIndex = IndexOfOrDefault(EchModes, _settings.EchMode, 0);
+        TxtEchCustom.Text = _settings.EchCustomConfig;
+        TxtEchDns.Text = _settings.EchDns;
+        TxtEchDomain.Text = _settings.EchDomain;
+        ChkTlsVerify.IsChecked = _settings.TlsVerify;
+
+        TxtApiAddress.Text = _settings.ApiAddress;
+        TxtApiHost.Text = _settings.ApiHost;
+        TxtApiSni.Text = _settings.ApiSni;
+        TxtTlsGroups.Text = _settings.TlsGroups;
+        TxtTlsKeyShares.Text = _settings.TlsKeyShares;
+        TxtTlsCiphers.Text = _settings.TlsCiphers;
+        TxtTls13Ciphers.Text = _settings.Tls13Ciphers;
+        TxtTlsSigAlgs.Text = _settings.TlsSigAlgs;
+        TxtTlsCertComp.Text = _settings.TlsCertCompression;
+        CmbTlsAlps.SelectedIndex = IndexOfOrDefault(AlpsModes, _settings.TlsAlps, 0);
+        TxtTlsPadding.Text = _settings.TlsServerPadding;
+        ChkDisableGrease.IsChecked = _settings.DisableGrease;
+        ChkEnableGreaseSigalgs.IsChecked = _settings.EnableGreaseSigalgs;
+        ChkEnableEchGrease.IsChecked = _settings.EnableEchGrease;
+        ChkDisableOcsp.IsChecked = _settings.DisableOcspStapling;
+        ChkDisableSct.IsChecked = _settings.DisableSct;
+        ChkDisableSessionTicket.IsChecked = _settings.DisableSessionTicket;
+        ChkDisableExtPerm.IsChecked = _settings.DisableExtensionPermutation;
+
+        TxtExitLoc.Text = _settings.ExitLocation;
+        TxtTunnelDns.Text = _settings.TunnelDns;
+        TxtUpstream.Text = _settings.UpstreamProxy;
+        TxtRouteDirect.Text = _settings.RouteDirect;
+        TxtRouteBlock.Text = _settings.RouteBlock;
+
+        TxtTeamName.Text = _settings.TeamName;
+        TxtAccessToken.Text = _settings.AccessToken;
+        TxtAccessId.Text = _settings.AccessClientId;
+        TxtAccessSecret.Text = _settings.AccessClientSecret;
+        ChkTeamGateway.IsChecked = _settings.UseTeamGateway;
+        CmbPerfProfile.SelectedIndex = IndexOfOrDefault(PerfProfiles, _settings.PerfProfile, 1);
+        CmbAetherLogLevel.SelectedIndex = IndexOfOrDefault(LogLevels, _settings.AetherLogLevel, 2);
+        ChkAutoReprovision.IsChecked = _settings.AutoReprovision;
+
+        TxtPsiphonRegion.Text = _settings.PsiphonRegion;
+        CmbPsiphonMode.SelectedIndex = Math.Clamp((int)_settings.PsiphonTransportMode, 0, CmbPsiphonMode.Items.Count - 1);
+        CmbTorStyle.SelectedIndex = Math.Clamp((int)_settings.TorStyle, 0, CmbTorStyle.Items.Count - 1);
+        CmbTorBridgeMode.SelectedIndex = Math.Clamp((int)_settings.TorBridgesMode, 0, CmbTorBridgeMode.Items.Count - 1);
+        TxtTorCountry.Text = _settings.TorCountry;
+        TxtTorBridges.Text = _settings.TorCustomBridges;
+
         ChkDnsGuard.IsChecked = _settings.EnableDnsLeakGuard;
         ChkBlockIpv6.IsChecked = _settings.BlockIpv6Traffic;
-        UpdateSectionVisibility();
+
         _loading = false;
     }
 
@@ -48,28 +169,98 @@ public partial class SettingsView : UserControl
 
         _settings.Mode = (CoreMode)Math.Max(0, CmbCoreMode.SelectedIndex);
         _settings.AetherProto = (AetherProtocol)Math.Max(0, CmbAetherProto.SelectedIndex);
-        _settings.ScanMode = CmbScanMode.SelectedIndex == 1 ? "turbo" : "balanced";
-        _settings.EnableFirewallNoize = ChkNoize.IsChecked == true;
-        _settings.ForceIPv4Endpoints = ChkForceIPv4.IsChecked == true;
+        _settings.ScanMode = ValueAt(ScanModes, CmbScanMode.SelectedIndex, "balanced");
+        _settings.IpMode = (IpScanMode)Math.Max(0, CmbIpMode.SelectedIndex);
+        _settings.NoizeProfile = ValueAt(NoizeProfiles, CmbNoizeProfile.SelectedIndex, "auto");
+        _settings.QuickReconnect = ChkQuickReconnect.IsChecked == true;
+
+        _settings.EnableFirewallNoize = ChkFragment.IsChecked == true;
+        _settings.FragmentSize = TxtFragmentSize.Text.Trim();
+        _settings.FragmentDelay = TxtFragmentDelay.Text.Trim();
+        _settings.DisableQuicV2 = ChkDisableQuicV2.IsChecked == true;
+        _settings.NoDataCheck = ChkNoDataCheck.IsChecked == true;
+
+        _settings.PeerOverride = TxtPeer.Text.Trim();
+        _settings.H2PeerOverride = TxtH2Peer.Text.Trim();
+        _settings.GoolInnerPeer = TxtGoolPeer.Text.Trim();
+        _settings.WiwOuterPeer = TxtWiwOuter.Text.Trim();
+        _settings.WiwInnerPeer = TxtWiwInner.Text.Trim();
+        _settings.MimOuterPeer = TxtMimOuter.Text.Trim();
+        _settings.MimInnerPeer = TxtMimInner.Text.Trim();
+        _settings.WgKeepaliveSecs = ParsePositiveInt(TxtKeepalive.Text, 5);
+        _settings.MasqueStartupSecs = ParsePositiveInt(TxtStartupSecs.Text, 30);
+        _settings.ValidateSecs = ParsePositiveInt(TxtValidateSecs.Text, 10);
+        _settings.ReconnectSecs = ParsePositiveInt(TxtReconnectSecs.Text, 2);
+
+        _settings.MasqueSni = TxtMasqueSni.Text.Trim();
+        _settings.EchMode = ValueAt(EchModes, CmbEchMode.SelectedIndex, "off");
+        _settings.EchCustomConfig = TxtEchCustom.Text.Trim();
+        _settings.EchDns = TxtEchDns.Text.Trim();
+        _settings.EchDomain = TxtEchDomain.Text.Trim();
+        _settings.TlsVerify = ChkTlsVerify.IsChecked == true;
+
+        _settings.ApiAddress = TxtApiAddress.Text.Trim();
+        _settings.ApiHost = TxtApiHost.Text.Trim();
+        _settings.ApiSni = TxtApiSni.Text.Trim();
+        _settings.TlsGroups = TxtTlsGroups.Text.Trim();
+        _settings.TlsKeyShares = TxtTlsKeyShares.Text.Trim();
+        _settings.TlsCiphers = TxtTlsCiphers.Text.Trim();
+        _settings.Tls13Ciphers = TxtTls13Ciphers.Text.Trim();
+        _settings.TlsSigAlgs = TxtTlsSigAlgs.Text.Trim();
+        _settings.TlsCertCompression = TxtTlsCertComp.Text.Trim();
+        _settings.TlsAlps = ValueAt(AlpsModes, CmbTlsAlps.SelectedIndex, "");
+        _settings.TlsServerPadding = TxtTlsPadding.Text.Trim();
+        _settings.DisableGrease = ChkDisableGrease.IsChecked == true;
+        _settings.EnableGreaseSigalgs = ChkEnableGreaseSigalgs.IsChecked == true;
+        _settings.EnableEchGrease = ChkEnableEchGrease.IsChecked == true;
+        _settings.DisableOcspStapling = ChkDisableOcsp.IsChecked == true;
+        _settings.DisableSct = ChkDisableSct.IsChecked == true;
+        _settings.DisableSessionTicket = ChkDisableSessionTicket.IsChecked == true;
+        _settings.DisableExtensionPermutation = ChkDisableExtPerm.IsChecked == true;
+
+        _settings.ExitLocation = TxtExitLoc.Text.Trim();
+        _settings.TunnelDns = TxtTunnelDns.Text.Trim();
+        _settings.UpstreamProxy = TxtUpstream.Text.Trim();
+        _settings.RouteDirect = TxtRouteDirect.Text.Trim();
+        _settings.RouteBlock = TxtRouteBlock.Text.Trim();
+
+        _settings.TeamName = TxtTeamName.Text.Trim();
+        _settings.AccessToken = TxtAccessToken.Text.Trim();
+        _settings.AccessClientId = TxtAccessId.Text.Trim();
+        _settings.AccessClientSecret = TxtAccessSecret.Text.Trim();
+        _settings.UseTeamGateway = ChkTeamGateway.IsChecked == true;
+        _settings.PerfProfile = ValueAt(PerfProfiles, CmbPerfProfile.SelectedIndex, "medium");
+        _settings.AetherLogLevel = ValueAt(LogLevels, CmbAetherLogLevel.SelectedIndex, "info");
+        _settings.AutoReprovision = ChkAutoReprovision.IsChecked == true;
+
+        _settings.PsiphonRegion = TxtPsiphonRegion.Text.Trim();
+        _settings.PsiphonTransportMode = (PsiphonMode)Math.Max(0, CmbPsiphonMode.SelectedIndex);
         _settings.TorStyle = (TorRoutingStyle)Math.Max(0, CmbTorStyle.SelectedIndex);
+        _settings.TorBridgesMode = (TorBridgeMode)Math.Max(0, CmbTorBridgeMode.SelectedIndex);
+        _settings.TorCountry = TxtTorCountry.Text.Trim();
+        _settings.TorCustomBridges = TxtTorBridges.Text;
+
         _settings.EnableDnsLeakGuard = ChkDnsGuard.IsChecked == true;
         _settings.BlockIpv6Traffic = ChkBlockIpv6.IsChecked == true;
 
-        UpdateSectionVisibility();
-        _onChanged();
+        _settingsDirty = true;
+        _saveDebounceTimer.Stop();
+        _saveDebounceTimer.Start();
     }
 
-    private void UpdateSectionVisibility()
+    private void FlushSave()
     {
-        var mode = (CoreMode)Math.Max(0, CmbCoreMode.SelectedIndex);
-        PanelAether.Visibility = mode is CoreMode.AetherOnly or CoreMode.TorViaAether or CoreMode.ChainedPsiphonFirst
-            ? Visibility.Visible : Visibility.Collapsed;
-        PanelTor.Visibility = mode == CoreMode.TorViaAether
-            ? Visibility.Visible : Visibility.Collapsed;
+        _saveDebounceTimer.Stop();
+        if (_settingsDirty)
+        {
+            _settingsDirty = false;
+            _onChanged();
+        }
     }
 
     private void RefreshLogs()
     {
+        _logsDirty = false;
         TxtLogs.Text = _orchestrator.GetLogsSnapshot();
         TxtLogs.ScrollToEnd();
     }
@@ -80,8 +271,27 @@ public partial class SettingsView : UserControl
         Process.Start(new ProcessStartInfo("explorer.exe", AppPaths.CoresDir) { UseShellExecute = true });
     }
 
+    private void BtnClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        int count = _orchestrator.ClearGatewayCache();
+        MessageBox.Show($"Cleared {count} cached gateway file(s).", "Q99", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void BtnCopyLogs_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(_orchestrator.GetLogsSnapshot());
     }
+
+    private static int IndexOfOrDefault(string[] arr, string? val, int fallback)
+    {
+        if (string.IsNullOrWhiteSpace(val)) return fallback;
+        int idx = Array.FindIndex(arr, x => string.Equals(x, val, StringComparison.OrdinalIgnoreCase));
+        return idx >= 0 ? idx : fallback;
+    }
+
+    private static string ValueAt(string[] arr, int index, string fallback) =>
+        index >= 0 && index < arr.Length ? arr[index] : fallback;
+
+    private static int ParsePositiveInt(string? text, int fallback) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0 ? n : fallback;
 }
