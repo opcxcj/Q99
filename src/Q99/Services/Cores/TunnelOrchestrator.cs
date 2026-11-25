@@ -22,6 +22,7 @@ public sealed class TunnelOrchestrator : IDisposable
     private readonly object _logLock = new();
     private bool _disposed;
 
+    public string ActiveTunInterfaceName { get; private set; } = SingBoxConfigBuilder.TunInterfaceName;
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
     public event Action<ConnectionState>? StateChanged;
     public event Action<ConnectionProgress>? ProgressChanged;
@@ -43,6 +44,7 @@ public sealed class TunnelOrchestrator : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (State != ConnectionState.Disconnected) return;
 
+        ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         lock (_logLock) _recentErrors.Clear();
         SetState(ConnectionState.Connecting);
         ReportProgress(10, "Checking core binaries...");
@@ -88,11 +90,17 @@ public sealed class TunnelOrchestrator : IDisposable
                 m => Log($"[sing-box] {m}"));
 
             ReportProgress(95, "Waiting for Q99Tun adapter...");
-            await WaitForTunAdapterAsync(aetherProc, sbProc, TimeSpan.FromSeconds(10), ct);
+            ActiveTunInterfaceName = await WaitForTunAdapterAsync(aetherProc, sbProc, TimeSpan.FromSeconds(20), ct);
+
+            if (cfg.EnableDnsLeakGuard &&
+                !string.Equals(ActiveTunInterfaceName, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase))
+            {
+                _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName);
+            }
 
             ReportProgress(100, "Connected");
             SetState(ConnectionState.Connected);
-            Log("Q99 tunnel verified and active.");
+            Log($"Q99 tunnel verified and active ({ActiveTunInterfaceName}).");
         }
         catch
         {
@@ -106,6 +114,7 @@ public sealed class TunnelOrchestrator : IDisposable
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
         CleanupRuntimeArtifacts();
+        ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         ReportProgress(0, "Disconnected");
 
         if (State != ConnectionState.Disconnected)
@@ -188,7 +197,7 @@ public sealed class TunnelOrchestrator : IDisposable
                 await Task.Delay(300, ct);
             }
         }
-        throw new TimeoutException($"Core did not open local port 127.0.0.1:{port} in time.{FormatRecentHint()}");
+        throw new TimeoutException($"Core did not open local port 127.0.0.1:{port} in time.{FormatLastLineHint()}");
     }
 
     private async Task VerifySocksConnectivityAsync(Process proc, int socksPort, TimeSpan timeout, CancellationToken ct)
@@ -216,7 +225,7 @@ public sealed class TunnelOrchestrator : IDisposable
         }
 
         throw new TimeoutException(
-            $"Core started but could not reach the internet within {timeout.TotalSeconds:0}s.{FormatRecentHint()}");
+            $"Core started but could not reach the internet within {timeout.TotalSeconds:0}s.{FormatLastLineHint()}");
     }
 
     private static async Task<bool> ProbeHttpThroughSocks5Async(
@@ -231,14 +240,12 @@ public sealed class TunnelOrchestrator : IDisposable
             await tcp.ConnectAsync("127.0.0.1", socksPort, probeCts.Token);
             using var stream = tcp.GetStream();
 
-            // 1. SOCKS5 Greeting (No-Auth)
             await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, probeCts.Token);
             byte[] greet = new byte[2];
             await stream.ReadExactlyAsync(greet, probeCts.Token);
             if (greet[0] != 0x05 || greet[1] != 0x00)
                 return false;
 
-            // 2. SOCKS5 CONNECT با ATYP=0x03 (ارسال دامنه به هسته بدون نیاز به DNS لوکال)
             byte[] hostBytes = Encoding.ASCII.GetBytes(targetHost);
             byte[] req = new byte[4 + 1 + hostBytes.Length + 2];
             req[0] = 0x05;
@@ -251,7 +258,6 @@ public sealed class TunnelOrchestrator : IDisposable
             req[^1] = (byte)(targetPort & 0xFF);
             await stream.WriteAsync(req, probeCts.Token);
 
-            // 3. SOCKS5 Reply
             byte[] head = new byte[4];
             await stream.ReadExactlyAsync(head, probeCts.Token);
             if (head[0] != 0x05 || head[1] != 0x00)
@@ -271,7 +277,6 @@ public sealed class TunnelOrchestrator : IDisposable
             byte[] tail = new byte[addrLen + 2];
             await stream.ReadExactlyAsync(tail, probeCts.Token);
 
-            // 4. Lightweight HTTP 204 check
             string httpReq = $"GET {path} HTTP/1.1\r\nHost: {targetHost}\r\nUser-Agent: Q99-Probe\r\nConnection: close\r\n\r\n";
             await stream.WriteAsync(Encoding.ASCII.GetBytes(httpReq), probeCts.Token);
 
@@ -297,7 +302,7 @@ public sealed class TunnelOrchestrator : IDisposable
         }
     }
 
-    private async Task WaitForTunAdapterAsync(Process aetherProc, Process sbProc, TimeSpan timeout, CancellationToken ct)
+    private async Task<string> WaitForTunAdapterAsync(Process aetherProc, Process sbProc, TimeSpan timeout, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -306,14 +311,30 @@ public sealed class TunnelOrchestrator : IDisposable
             ThrowIfExited(aetherProc, "Aether");
             ThrowIfExited(sbProc, "sing-box");
 
-            bool up = NetworkInterface.GetAllNetworkInterfaces().Any(n =>
-                string.Equals(n.Name, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase) &&
+            var nics = NetworkInterface.GetAllNetworkInterfaces();
+            var match = nics.FirstOrDefault(n =>
+                (string.Equals(n.Name, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase) ||
+                 n.Name.StartsWith(SingBoxConfigBuilder.TunInterfaceName + " ", StringComparison.OrdinalIgnoreCase) ||
+                 n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase)) &&
                 n.OperationalStatus == OperationalStatus.Up);
 
-            if (up) return;
-            await Task.Delay(300, ct);
+            if (match != null)
+                return match.Name;
+
+            await Task.Delay(350, ct);
         }
-        throw new TimeoutException($"TUN adapter '{SingBoxConfigBuilder.TunInterfaceName}' did not come up.{FormatRecentHint()}");
+
+        var seenWintun = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.Name.Contains("Q99", StringComparison.OrdinalIgnoreCase) ||
+                        n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase))
+            .Select(n => $"{n.Name} ({n.OperationalStatus})")
+            .ToArray();
+
+        string nicInfo = seenWintun.Length > 0
+            ? $" Found: {string.Join(", ", seenWintun)}."
+            : " No Wintun interface detected (check Admin rights / Logs).";
+
+        throw new TimeoutException($"TUN adapter did not come up.{nicInfo}{FormatLastLineHint()}");
     }
 
     private void ThrowIfExited(Process proc, string name)
@@ -321,7 +342,10 @@ public sealed class TunnelOrchestrator : IDisposable
         try
         {
             if (proc.HasExited)
-                throw new InvalidOperationException($"{name} stopped unexpectedly (exit code {proc.ExitCode}).{FormatRecentHint()}");
+            {
+                proc.WaitForExit(200);
+                throw new InvalidOperationException($"{name} exited (code {proc.ExitCode}).{FormatLastLineHint()}");
+            }
         }
         catch (InvalidOperationException)
         {
@@ -330,12 +354,12 @@ public sealed class TunnelOrchestrator : IDisposable
         catch { }
     }
 
-    private string FormatRecentHint()
+    private string FormatLastLineHint()
     {
         lock (_logLock)
         {
             if (_recentErrors.Count == 0) return "";
-            return "\n\nRecent logs:\n" + string.Join(Environment.NewLine, _recentErrors);
+            return " Last log: " + _recentErrors.Last();
         }
     }
 
