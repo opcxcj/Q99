@@ -1,6 +1,6 @@
 #define MyAppName "Q99"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppExeName "Q99.exe"
 #define PortableOut "..\dist\Q99-Portable-win-x64"
@@ -15,7 +15,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=..\dist
-OutputBaseFilename=Q99-Setup-win-x64
+OutputBaseFilename=Q99-Setup-v{#MyAppVersion}-win-x64
+SetupIconFile=..\src\Q99\Assets\q99.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
