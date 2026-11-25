@@ -1,0 +1,91 @@
+using System.Text.Json;
+using Q99.Models;
+
+namespace Q99.Services.Cores;
+
+public static class SingBoxConfigBuilder
+{
+    public const string TunInterfaceName = "Q99Tun";
+
+    public static string BuildJson(Q99Settings cfg, int socksPort, bool isTcpOnlyCore)
+    {
+        var tunAddresses = cfg.BlockIpv6Traffic
+            ? new[] { "172.19.0.1/30" }
+            : new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
+
+        var routeRules = new List<object>
+        {
+            new { action = "sniff" },
+            new { protocol = "dns", action = "hijack-dns" },
+            new
+            {
+                process_name = new[] { "aether.exe", "psiphon-tunnel-core.exe" },
+                outbound = "direct-out"
+            },
+            new { ip_is_private = true, outbound = "direct-out" }
+        };
+
+        if (cfg.BlockIpv6Traffic)
+            routeRules.Add(new { ip_version = 6, action = "reject" });
+
+        if (isTcpOnlyCore)
+            routeRules.Add(new { network = "udp", action = "reject" });
+
+        var config = new
+        {
+            log = new { level = "warn", timestamp = true },
+            dns = new
+            {
+                servers = new object[]
+                {
+                    new
+                    {
+                        tag = "tunnel-dns",
+                        type = "udp",
+                        server = "1.1.1.1",
+                        detour = "proxy-out"
+                    }
+                },
+                strategy = cfg.BlockIpv6Traffic ? "ipv4_only" : "prefer_ipv4"
+            },
+            inbounds = new object[]
+            {
+                new
+                {
+                    type = "tun",
+                    tag = "tun-in",
+                    interface_name = TunInterfaceName,
+                    address = tunAddresses,
+                    mtu = 1400,
+                    auto_route = true,
+                    strict_route = true,
+                    stack = "gvisor"
+                }
+            },
+            outbounds = new object[]
+            {
+                new
+                {
+                    type = "socks",
+                    tag = "proxy-out",
+                    server = "127.0.0.1",
+                    server_port = socksPort,
+                    version = "5"
+                },
+                new
+                {
+                    type = "direct",
+                    tag = "direct-out"
+                }
+            },
+            route = new
+            {
+                auto_detect_interface = true,
+                rules = routeRules,
+                final = "proxy-out"
+            }
+        };
+
+        return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
+    }
+}
