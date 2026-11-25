@@ -36,43 +36,14 @@ public sealed class TunnelOrchestrator : IDisposable
         {
             ValidateRequiredBinaries(cfg);
 
-            int targetSocksPort;
-            bool isTcpOnly = false;
+            int targetSocksPort = AetherRunner.Start(_supervisor, cfg, Log);
+            bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether;
 
-            switch (cfg.Mode)
-            {
-                case CoreMode.AetherOnly:
-                    AetherRunner.Start(_supervisor, cfg, null, Log);
-                    targetSocksPort = cfg.AetherSocksPort;
-                    await WaitForPortAsync(targetSocksPort, TimeSpan.FromSeconds(45), ct);
-                    break;
+            var timeout = cfg.Mode == CoreMode.TorViaAether
+                ? TimeSpan.FromSeconds(90)
+                : TimeSpan.FromSeconds(45);
 
-                case CoreMode.TorViaAether:
-                    AetherRunner.Start(_supervisor, cfg, null, Log);
-                    isTcpOnly = true;
-                    targetSocksPort = cfg.TorStyle == TorRoutingStyle.WarpThenTor
-                        ? cfg.AetherTorSocksPort
-                        : cfg.AetherSocksPort;
-                    await WaitForPortAsync(targetSocksPort, TimeSpan.FromSeconds(90), ct);
-                    break;
-
-                case CoreMode.PsiphonOnly:
-                    PsiphonRunner.Start(_supervisor, cfg, Log);
-                    targetSocksPort = cfg.PsiphonSocksPort;
-                    await WaitForPortAsync(targetSocksPort, TimeSpan.FromSeconds(45), ct);
-                    break;
-
-                case CoreMode.ChainedPsiphonFirst:
-                    PsiphonRunner.Start(_supervisor, cfg, Log);
-                    await WaitForPortAsync(cfg.PsiphonSocksPort, TimeSpan.FromSeconds(45), ct);
-                    AetherRunner.Start(_supervisor, cfg, cfg.PsiphonSocksPort, Log);
-                    targetSocksPort = cfg.AetherSocksPort;
-                    await WaitForPortAsync(targetSocksPort, TimeSpan.FromSeconds(45), ct);
-                    break;
-
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
+            await WaitForPortAsync(targetSocksPort, timeout, ct);
 
             if (cfg.EnableDnsLeakGuard)
             {
@@ -111,11 +82,9 @@ public sealed class TunnelOrchestrator : IDisposable
 
     private static void ValidateRequiredBinaries(Q99Settings cfg)
     {
+        EnsureExists("aether.exe");
         EnsureExists("sing-box.exe");
         EnsureExists("wintun.dll");
-
-        if (cfg.Mode is CoreMode.AetherOnly or CoreMode.TorViaAether or CoreMode.ChainedPsiphonFirst)
-            EnsureExists("aether.exe");
 
         if (cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst)
             EnsureExists("psiphon-tunnel-core.exe");
