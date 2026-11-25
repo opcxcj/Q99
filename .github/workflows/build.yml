@@ -1,0 +1,150 @@
+name: Build Q99 (Portable & Installer)
+
+on:
+  workflow_dispatch:          # امکان اجرای دستی با یک کلیک در تب Actions
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]            # هر وقت تگ مثل v1.0.0 بزنید، خودکار Release می‌سازد
+
+permissions:
+  contents: write
+
+env:
+  # ===== برای آپدیت هسته‌ها فقط مقادیر زیر را تغییر دهید =====
+  AETHER_REPO: "CluvexStudio/Aether"
+  AETHER_TAG: "v2.4.0"
+  SINGBOX_REPO: "SagerNet/sing-box"
+  SINGBOX_TAG: "latest"       # می‌توانید تگ دقیق مثل "v1.12.0" هم بگذارید
+  WINTUN_URL: "https://www.wintun.net/builds/wintun-0.14.1.zip"
+  # ============================================================
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Download & extract core binaries
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $headers = @{
+            "User-Agent" = "Q99-GitHub-Action"
+            "Accept"     = "application/vnd.github+json"
+            "Authorization" = "Bearer $env:GH_TOKEN"
+          }
+
+          $coresDir = Join-Path $PWD "src\Q99\bin-cores"
+          $tmpDir   = Join-Path $env:RUNNER_TEMP "q99-cores"
+          New-Item -ItemType Directory -Path $coresDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+          # --- 1. دانلود Aether (شامل aether.exe + psiphon + lyrebird) ---
+          $aeApi = if ($env:AETHER_TAG -eq "latest") {
+            "https://api.github.com/repos/$env:AETHER_REPO/releases/latest"
+          } else {
+            "https://api.github.com/repos/$env:AETHER_REPO/releases/tags/$env:AETHER_TAG"
+          }
+          $aeRelease = Invoke-RestMethod -Uri $aeApi -Headers $headers
+          $aeAsset = $aeRelease.assets | Where-Object {
+            $_.name -match "\.zip$" -and
+            $_.name -match "windows" -and
+            $_.name -match "(amd64|x86_64|x64)" -and
+            $_.name -notmatch "(arm64|slim|notor)"
+          } | Select-Object -First 1
+
+          if (-not $aeAsset) {
+            $aeAsset = $aeRelease.assets | Where-Object {
+              $_.name -match "\.zip$" -and $_.name -match "windows" -and $_.name -match "(amd64|x86_64|x64)"
+            } | Select-Object -First 1
+          }
+          if (-not $aeAsset) {
+            Write-Host "Available assets:" ($aeRelease.assets.name -join ", ")
+            throw "Windows x64 zip asset not found in $env:AETHER_REPO ($env:AETHER_TAG)"
+          }
+
+          Write-Host "Downloading Aether: $($aeAsset.browser_download_url)"
+          $aeZip = Join-Path $tmpDir "aether.zip"
+          $aeExtract = Join-Path $tmpDir "aether-ext"
+          Invoke-WebRequest -Uri $aeAsset.browser_download_url -OutFile $aeZip
+          Expand-Archive -Path $aeZip -DestinationPath $aeExtract -Force
+
+          $aetherExe = Get-ChildItem -Path $aeExtract -Recurse -Filter "aether.exe" | Select-Object -First 1
+          if (-not $aetherExe) { throw "aether.exe not found inside archive." }
+          Copy-Item -Path (Join-Path $aetherExe.DirectoryName "*") -Destination $coresDir -Recurse -Force
+
+          # --- 2. دانلود sing-box ---
+          $sbApi = if ($env:SINGBOX_TAG -eq "latest") {
+            "https://api.github.com/repos/$env:SINGBOX_REPO/releases/latest"
+          } else {
+            "https://api.github.com/repos/$env:SINGBOX_REPO/releases/tags/$env:SINGBOX_TAG"
+          }
+          $sbRelease = Invoke-RestMethod -Uri $sbApi -Headers $headers
+          $sbAsset = $sbRelease.assets | Where-Object { $_.name -match "windows-amd64\.zip$" } | Select-Object -First 1
+          if (-not $sbAsset) { throw "sing-box windows-amd64.zip asset not found." }
+
+          Write-Host "Downloading sing-box: $($sbAsset.browser_download_url)"
+          $sbZip = Join-Path $tmpDir "sing-box.zip"
+          $sbExtract = Join-Path $tmpDir "sing-box-ext"
+          Invoke-WebRequest -Uri $sbAsset.browser_download_url -OutFile $sbZip
+          Expand-Archive -Path $sbZip -DestinationPath $sbExtract -Force
+
+          $sbExe = Get-ChildItem -Path $sbExtract -Recurse -Filter "sing-box.exe" | Select-Object -First 1
+          if (-not $sbExe) { throw "sing-box.exe not found inside archive." }
+          Copy-Item -Path $sbExe.FullName -Destination (Join-Path $coresDir "sing-box.exe") -Force
+
+          # --- 3. دانلود Wintun ---
+          if (-not (Test-Path (Join-Path $coresDir "wintun.dll"))) {
+            Write-Host "Downloading Wintun: $env:WINTUN_URL"
+            $wtZip = Join-Path $tmpDir "wintun.zip"
+            $wtExtract = Join-Path $tmpDir "wintun-ext"
+            Invoke-WebRequest -Uri $env:WINTUN_URL -OutFile $wtZip
+            Expand-Archive -Path $wtZip -DestinationPath $wtExtract -Force
+
+            $wtDll = Get-ChildItem -Path $wtExtract -Recurse -Filter "wintun.dll" |
+                     Where-Object { $_.DirectoryName -match "amd64" } | Select-Object -First 1
+            if (-not $wtDll) { throw "amd64 wintun.dll not found inside archive." }
+            Copy-Item -Path $wtDll.FullName -Destination (Join-Path $coresDir "wintun.dll") -Force
+          }
+
+          Write-Host "Cores ready in bin-cores:"
+          Get-ChildItem -Path $coresDir | Format-Table Name, Length
+
+      - name: Build Portable ZIP
+        shell: pwsh
+        run: ./scripts/build-portable.ps1
+
+      - name: Ensure Inno Setup & Build Installer EXE
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $ver = if ("${{ github.ref_name }}" -match "^v(\d+\.\d+\.\d+)") { $matches[1] } else { "1.0.0" }
+          & $iscc "/DMyAppVersion=$ver" "installer\setup.iss"
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Q99-win-x64
+          path: |
+            dist/Q99-Portable-win-x64.zip
+            dist/Q99-Setup-win-x64.exe
+
+      - name: Create GitHub Release (on Tag Push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Q99-Portable-win-x64.zip
+            dist/Q99-Setup-win-x64.exe
