@@ -4,6 +4,11 @@
              Startup="OnStartup"
              Exit="OnExit">
     <Application.Resources>
-        <FontFamily x:Key="AppFont">Segoe UI</FontFamily>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="UI/Themes/Controls.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <FontFamily x:Key="AppFont">Segoe UI</FontFamily>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
