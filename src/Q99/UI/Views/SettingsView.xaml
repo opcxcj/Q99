@@ -3,56 +3,465 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14">
         <StackPanel>
-            <TextBlock Text="CORE &amp; CONNECTION" FontSize="11" FontWeight="SemiBold"
+            <!-- CONNECTION MODE -->
+            <TextBlock Text="CONNECTION MODE" FontSize="11" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
 
             <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock Text="Connection Mode" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                    <ComboBox x:Name="CmbCoreMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                    <TextBlock Text="Active Mode" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbCoreMode" SelectionChanged="OnAnyChanged">
                         <ComboBoxItem Content="Aether Only"/>
                         <ComboBoxItem Content="Psiphon Only"/>
                         <ComboBoxItem Content="Tor (via Aether)"/>
                         <ComboBoxItem Content="Chained (Psiphon → Aether)"/>
+                        <ComboBoxItem Content="Chained (Aether → Psiphon)"/>
                     </ComboBox>
-
-                    <!-- Aether Options -->
-                    <StackPanel x:Name="PanelAether">
-                        <TextBlock Text="Aether Protocol" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="CmbAetherProto" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
-                            <ComboBoxItem Content="MASQUE (HTTP/3)"/>
-                            <ComboBoxItem Content="MASQUE (HTTP/2)"/>
-                            <ComboBoxItem Content="WireGuard"/>
-                            <ComboBoxItem Content="Gool (WG over MASQUE)"/>
-                            <ComboBoxItem Content="Gool Classic"/>
-                            <ComboBoxItem Content="Nested MASQUE (MIM)"/>
-                        </ComboBox>
-
-                        <TextBlock Text="Endpoint Scan Mode" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="CmbScanMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
-                            <ComboBoxItem Content="balanced"/>
-                            <ComboBoxItem Content="turbo"/>
-                        </ComboBox>
-
-                        <CheckBox x:Name="ChkNoize" Content="ClientHello Fragmentation (--fragment)"
-                                  Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="ChkForceIPv4" Content="Force IPv4 Endpoints (-4)"
-                                  Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
-                    </StackPanel>
-
-                    <!-- Tor Options -->
-                    <StackPanel x:Name="PanelTor" Margin="0,4,0,0">
-                        <TextBlock Text="Tor Routing Style" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="CmbTorStyle" SelectionChanged="OnAnyChanged" Margin="0,0,0,4">
-                            <ComboBoxItem Content="WARP → Tor (--tor)"/>
-                            <ComboBoxItem Content="Tor → WARP (--tor-reverse)"/>
-                            <ComboBoxItem Content="Tor Only (--tor-only)"/>
-                        </ComboBox>
-                    </StackPanel>
                 </StackPanel>
             </Border>
 
+            <!-- AETHER CORE SETTINGS (ALWAYS AVAILABLE) -->
+            <TextBlock Text="AETHER CORE SETTINGS" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Transport Protocol" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbAetherProto" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="MASQUE (HTTP/3)"/>
+                        <ComboBoxItem Content="MASQUE (HTTP/2)"/>
+                        <ComboBoxItem Content="WireGuard"/>
+                        <ComboBoxItem Content="Gool (WG over MASQUE)"/>
+                        <ComboBoxItem Content="Gool Classic (WG in WG)"/>
+                        <ComboBoxItem Content="Nested MASQUE (MIM H3)"/>
+                        <ComboBoxItem Content="Nested MASQUE (MIM H2)"/>
+                    </ComboBox>
+
+                    <TextBlock Text="Endpoint Scan Mode (--scan)" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbScanMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="turbo"/>
+                        <ComboBoxItem Content="balanced"/>
+                        <ComboBoxItem Content="thorough"/>
+                        <ComboBoxItem Content="stealth"/>
+                        <ComboBoxItem Content="ironclad"/>
+                    </ComboBox>
+
+                    <TextBlock Text="IP Stack (-4 / -6 / --dual)" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbIpMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="IPv4 Only (-4)"/>
+                        <ComboBoxItem Content="IPv6 Only (-6)"/>
+                        <ComboBoxItem Content="Dual Stack (--dual)"/>
+                    </ComboBox>
+
+                    <TextBlock Text="Obfuscation Profile (--noize)" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbNoizeProfile" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="auto (Core Default)"/>
+                        <ComboBoxItem Content="firewall (MASQUE/Gool)"/>
+                        <ComboBoxItem Content="gfw (Heavy MASQUE)"/>
+                        <ComboBoxItem Content="light (Mild)"/>
+                        <ComboBoxItem Content="balanced (WG/Classic)"/>
+                        <ComboBoxItem Content="aggressive (Heavy WG)"/>
+                        <ComboBoxItem Content="off (No Obfuscation)"/>
+                    </ComboBox>
+
+                    <CheckBox x:Name="ChkQuickReconnect" Content="Quick Reconnect (Reuse last working gateway)"
+                              Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
+
+                    <!-- Expander: Fragmentation & Probes -->
+                    <Expander Header="Fragmentation, QUIC &amp; Probes" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0">
+                        <StackPanel Margin="0,8,0,0">
+                            <CheckBox x:Name="ChkFragment" Content="ClientHello Fragmentation (--fragment)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Chunk Size (bytes)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtFragmentSize" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Delay (ms)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtFragmentDelay" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="ChkDisableQuicV2" Content="Disable QUIC v2 Opener (--no-quic-v2)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
+                            <CheckBox x:Name="ChkNoDataCheck" Content="Skip Data-Plane Validation (--no-data-check)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged"/>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander: Endpoints & Timeouts -->
+                    <Expander Header="Manual Endpoints &amp; Timeouts" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0">
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Text="Primary Peer (--peer, e.g. 162.159.196.1:443)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtPeer" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="H2 Peer Override (--h2-peer)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtH2Peer" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Gool Inner Peer (--gool-peer)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtGoolPeer" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="WIW Outer (--wiw-outer)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtWiwOuter" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="WIW Inner (--wiw-inner)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtWiwInner" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="MIM Outer (--mim-outer)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtMimOuter" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="MIM Inner (--mim-inner)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtMimInner" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Keepalive" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtKeepalive" TextChanged="OnAnyChanged" Padding="4,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Startup(s)" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtStartupSecs" TextChanged="OnAnyChanged" Padding="4,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Valid(s)" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtValidateSecs" TextChanged="OnAnyChanged" Padding="4,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="6">
+                                    <TextBlock Text="Reconn(s)" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtReconnectSecs" TextChanged="OnAnyChanged" Padding="4,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander: TLS, SNI, ECH & API -->
+                    <Expander Header="TLS Fingerprint, SNI, ECH &amp; WARP API" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0">
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Text="MASQUE SNI (--masque-sni)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtMasqueSni" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="ECH Mode (--ech)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <ComboBox x:Name="CmbEchMode" SelectionChanged="OnAnyChanged" Margin="0,2,0,6">
+                                <ComboBoxItem Content="off"/>
+                                <ComboBoxItem Content="auto"/>
+                                <ComboBoxItem Content="custom (Base64)"/>
+                            </ComboBox>
+
+                            <TextBlock Text="ECH Custom Base64" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtEchCustom" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="ECH DNS (--ech-dns)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtEchDns" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="ECH Domain" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtEchDomain" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkTlsVerify" Content="Verify MASQUE TLS Pins (--tls-verify)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="WARP API Address (--api-address)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtApiAddress" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="API Host (--api-host)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtApiHost" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="API SNI (--api-sni)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtApiSni" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="TLS Groups (--tls-groups)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTlsGroups" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="TLS Key Shares (--tls-key-shares)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTlsKeyShares" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="TLS Ciphers (--tls-ciphers)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTlsCiphers" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="TLS 1.3 Ciphers (--tls13-ciphers)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTls13Ciphers" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="TLS Signature Algs (--tls-sigalgs)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTlsSigAlgs" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Cert Comp" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtTlsCertComp" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="ALPS" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <ComboBox x:Name="CmbTlsAlps" SelectionChanged="OnAnyChanged">
+                                        <ComboBoxItem Content="default"/>
+                                        <ComboBoxItem Content="new"/>
+                                        <ComboBoxItem Content="old"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Padding" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtTlsPadding" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkDisableGrease" Content="Disable GREASE (--disable-grease)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,2,0,4"/>
+                            <CheckBox x:Name="ChkEnableGreaseSigalgs" Content="GREASE SigAlgs (--enable-grease-sigalgs)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="ChkEnableEchGrease" Content="ECH GREASE (--enable-ech-grease)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="ChkDisableOcsp" Content="Disable OCSP Stapling (--disable-ocsp-stapling)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="ChkDisableSct" Content="Disable SCT (--disable-sct)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="ChkDisableSessionTicket" Content="Disable Session Ticket (--disable-session-ticket)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="ChkDisableExtPerm" Content="Disable Ext Permutation (--disable-extension-permutation)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged"/>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander: Exit, Routing & Upstream -->
+                    <Expander Header="Exit Location, Routing &amp; Upstream" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0">
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Text="Exit Location (--exit-loc, e.g. DE,NL or !IR,RU)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtExitLoc" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Tunnel DNS (--dns, e.g. 1.1.1.1)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTunnelDns" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Upstream Proxy (--upstream, e.g. socks5://127.0.0.1:1080)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtUpstream" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Route Direct (--route-direct)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtRouteDirect" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Route Block (--route-block)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtRouteBlock" TextChanged="OnAnyChanged" Padding="5,4"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander: Zero Trust & Performance -->
+                    <Expander Header="Zero Trust, Performance &amp; Logging" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0">
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Text="Cloudflare Team Name (--team)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTeamName" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <TextBlock Text="Access JWT Token (--access-token)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtAccessToken" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,6"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Client ID (--access-id)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtAccessId" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Client Secret (--access-secret)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="TxtAccessSecret" TextChanged="OnAnyChanged" Padding="5,4"
+                                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkTeamGateway" Content="Use Team DoH Gateway (--gateway)"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,8"/>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Perf Profile" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <ComboBox x:Name="CmbPerfProfile" SelectionChanged="OnAnyChanged">
+                                        <ComboBoxItem Content="low"/>
+                                        <ComboBoxItem Content="medium"/>
+                                        <ComboBoxItem Content="high"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Aether Log Level" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <ComboBox x:Name="CmbAetherLogLevel" SelectionChanged="OnAnyChanged">
+                                        <ComboBoxItem Content="error"/>
+                                        <ComboBoxItem Content="warn"/>
+                                        <ComboBoxItem Content="info"/>
+                                        <ComboBoxItem Content="debug"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkAutoReprovision" Content="Auto Re-provision Identity on Refusal"
+                                      Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- PSIPHON & TOR SETTINGS -->
+            <TextBlock Text="PSIPHON &amp; TOR OPTIONS" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Psiphon Region (e.g. DE, US)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtPsiphonRegion" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,0"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Psiphon Mode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <ComboBox x:Name="CmbPsiphonMode" SelectionChanged="OnAnyChanged" Margin="0,2,0,0">
+                                <ComboBoxItem Content="auto"/>
+                                <ComboBoxItem Content="cdn"/>
+                                <ComboBoxItem Content="direct"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="Tor Routing Style" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbTorStyle" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="WARP → Tor (--tor)"/>
+                        <ComboBoxItem Content="Tor → WARP (--tor-reverse)"/>
+                        <ComboBoxItem Content="Tor Only (--tor-only)"/>
+                    </ComboBox>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Tor Bridges" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <ComboBox x:Name="CmbTorBridgeMode" SelectionChanged="OnAnyChanged" Margin="0,2,0,0">
+                                <ComboBoxItem Content="Auto (Default)"/>
+                                <ComboBoxItem Content="Force Bridges"/>
+                                <ComboBoxItem Content="No Bridges"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Tor Country (e.g. ir)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtTorCountry" TextChanged="OnAnyChanged" Padding="5,4" Margin="0,2,0,0"
+                                     Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="Custom Tor Bridges (--tor-bridge, one per line)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBox x:Name="TxtTorBridges" TextChanged="OnAnyChanged" AcceptsReturn="True" Height="50" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Padding="5,4" Margin="0,2,0,0"
+                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- SECURITY & LEAK PROTECTION -->
             <TextBlock Text="SECURITY &amp; LEAK PROTECTION" FontSize="11" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
 
@@ -66,6 +475,7 @@
                 </StackPanel>
             </Border>
 
+            <!-- DIAGNOSTICS -->
             <TextBlock Text="DIAGNOSTICS" FontSize="11" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
 
@@ -75,14 +485,18 @@
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="Open Cores Folder" Click="BtnOpenCores_Click" Padding="6,6"/>
-                        <Button Grid.Column="2" Content="Copy Logs" Click="BtnCopyLogs_Click" Padding="6,6"/>
+                        <Button Grid.Column="0" Content="Cores Folder" Click="BtnOpenCores_Click" Padding="4,6"/>
+                        <Button Grid.Column="2" Content="Clear Cache" Click="BtnClearCache_Click" Padding="4,6"/>
+                        <Button Grid.Column="4" Content="Copy Logs" Click="BtnCopyLogs_Click" Padding="4,6"/>
                     </Grid>
-                    <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="85" TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"/>
+                    <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="95" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
+                             Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
                 </StackPanel>
             </Border>
         </StackPanel>
