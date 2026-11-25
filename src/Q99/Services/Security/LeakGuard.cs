@@ -21,6 +21,7 @@ public sealed class LeakGuard
             .Where(nic =>
                 nic.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
                 !string.Equals(nic.Name, tunInterfaceName, StringComparison.OrdinalIgnoreCase) &&
+                !nic.Name.StartsWith("Q99Tun", StringComparison.OrdinalIgnoreCase) &&
                 nic.OperationalStatus == OperationalStatus.Up)
             .Select(nic => (object)nic.Name)
             .ToArray();
