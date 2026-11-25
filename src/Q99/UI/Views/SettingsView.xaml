@@ -1,0 +1,102 @@
+<UserControl x:Class="Q99.UI.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14">
+        <StackPanel>
+            <TextBlock Text="CORE &amp; CONNECTION" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Connection Mode" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbCoreMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="Aether Only"/>
+                        <ComboBoxItem Content="Psiphon Only"/>
+                        <ComboBoxItem Content="Tor (via Aether)"/>
+                        <ComboBoxItem Content="Chained (Psiphon → Aether)"/>
+                    </ComboBox>
+
+                    <!-- Aether Options -->
+                    <StackPanel x:Name="PanelAether">
+                        <TextBlock Text="Aether Protocol" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="CmbAetherProto" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                            <ComboBoxItem Content="MASQUE (HTTP/3)"/>
+                            <ComboBoxItem Content="MASQUE (HTTP/2)"/>
+                            <ComboBoxItem Content="WireGuard"/>
+                            <ComboBoxItem Content="Gool (WG over MASQUE)"/>
+                            <ComboBoxItem Content="Gool Classic"/>
+                            <ComboBoxItem Content="Nested MASQUE (MIM)"/>
+                        </ComboBox>
+
+                        <TextBlock Text="Endpoint Scan Mode" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="CmbScanMode" SelectionChanged="OnAnyChanged" Margin="0,0,0,10">
+                            <ComboBoxItem Content="balanced"/>
+                            <ComboBoxItem Content="turbo"/>
+                        </ComboBox>
+
+                        <CheckBox x:Name="ChkNoize" Content="Firewall Fragmentation (--noize firewall)"
+                                  Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="ChkForceIPv4" Content="Force IPv4 Endpoints (-4)"
+                                  Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,6"/>
+                    </StackPanel>
+
+                    <!-- Tor Options -->
+                    <StackPanel x:Name="PanelTor" Margin="0,4,0,0">
+                        <TextBlock Text="Tor Routing Style" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="CmbTorStyle" SelectionChanged="OnAnyChanged" Margin="0,0,0,8">
+                            <ComboBoxItem Content="WARP → Tor (--tor)"/>
+                            <ComboBoxItem Content="Tor → WARP (--tor-reverse)"/>
+                            <ComboBoxItem Content="Tor Only (--tor-only)"/>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <!-- Psiphon Options -->
+                    <StackPanel x:Name="PanelPsiphon" Margin="0,4,0,0">
+                        <TextBlock Text="Psiphon Country Code (empty = Auto)" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TxtPsiphonRegion" LostFocus="OnAnyChanged" Padding="6,4" Margin="0,0,0,8"/>
+                    </StackPanel>
+
+                    <!-- Chained Upstream Flag -->
+                    <StackPanel x:Name="PanelChained" Margin="0,4,0,0">
+                        <TextBlock Text="Aether Upstream CLI Flag" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TxtUpstreamFlag" LostFocus="OnAnyChanged" Padding="6,4"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="SECURITY &amp; LEAK PROTECTION" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <CheckBox x:Name="ChkDnsGuard" Content="Firewall DNS Leak Guard (Block Physical Port 53)"
+                              Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,8"/>
+                    <CheckBox x:Name="ChkBlockIpv6" Content="Block IPv6 Traffic (Prevent IPv6 Leaks)"
+                              Foreground="{DynamicResource TextPrimaryBrush}" Checked="OnAnyChanged" Unchecked="OnAnyChanged"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="DIAGNOSTICS" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="Open Cores Folder" Click="BtnOpenCores_Click" Padding="6,6"/>
+                        <Button Grid.Column="2" Content="Copy Logs" Click="BtnCopyLogs_Click" Padding="6,6"/>
+                    </Grid>
+                    <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="85" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
