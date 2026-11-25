@@ -7,6 +7,7 @@
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFont}">
 
     <Grid>
