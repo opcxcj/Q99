@@ -10,18 +10,31 @@ namespace Q99;
 public partial class App : Application
 {
     private Mutex? _instanceMutex;
+    private bool _ownsMutex;
+
     public TunnelOrchestrator Orchestrator { get; private set; } = null!;
     public StatsMonitor Stats { get; private set; } = null!;
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
         _instanceMutex = new Mutex(true, "Global\\Q99_SingleInstance_Mutex", out bool createdNew);
+        _ownsMutex = createdNew;
+
         if (!createdNew)
         {
             MessageBox.Show("Q99 is already running.", "Q99", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            SafeCleanup();
+            MessageBox.Show($"Unexpected error:\n{args.Exception.Message}", "Q99 Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            args.Handled = true;
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeCleanup();
 
         var settings = SettingsStore.Load();
         ThemeManager.ApplyTheme(settings.IsDarkMode);
@@ -34,11 +47,21 @@ public partial class App : Application
         mainWindow.Show();
     }
 
+    private void SafeCleanup()
+    {
+        try { Stats?.Dispose(); } catch { }
+        try { Orchestrator?.Dispose(); } catch { }
+    }
+
     private void OnExit(object sender, ExitEventArgs e)
     {
-        Stats?.Dispose();
-        Orchestrator?.Dispose();
-        _instanceMutex?.ReleaseMutex();
+        SafeCleanup();
+
+        if (_ownsMutex && _instanceMutex != null)
+        {
+            try { _instanceMutex.ReleaseMutex(); } catch { }
+        }
         _instanceMutex?.Dispose();
+        _instanceMutex = null;
     }
 }
