@@ -1,11 +1,14 @@
+using System.ComponentModel;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Cores;
 using Q99.Services.Telemetry;
+using Q99.UI.Services;
 using Q99.UI.Themes;
 using Q99.UI.Views;
 
@@ -14,13 +17,19 @@ namespace Q99.UI;
 public partial class MainWindow : Window
 {
     private readonly Q99Settings _settings;
+    private readonly TunnelOrchestrator _orchestrator;
     private readonly HomeView _homeView;
     private readonly SettingsView _settingsView;
+    private readonly TrayIconService _tray;
+    private bool _allowClose;
 
     public MainWindow(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats)
     {
         InitializeComponent();
         _settings = settings;
+        _orchestrator = orchestrator;
+
+        TryLoadWindowIcon();
 
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
         if (ver != null)
@@ -29,8 +38,69 @@ public partial class MainWindow : Window
         _homeView = new HomeView(_settings, orchestrator, stats, OpenSettingsLogs);
         _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged);
 
+        _tray = new TrayIconService(
+            this,
+            ToggleWindowVisibility,
+            () => _homeView.ToggleConnectionFromTray(),
+            ExitApplication);
+
+        _orchestrator.StateChanged += state =>
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(() => _tray.UpdateState(state, _settings.GetActiveProfileTitle()));
+        };
+
+        Application.Current.SessionEnding += (_, _) => _allowClose = true;
+
         UpdateThemePill();
         SelectTab(isHome: true);
+    }
+
+    private void TryLoadWindowIcon()
+    {
+        try
+        {
+            var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/q99.ico"));
+            if (streamInfo?.Stream != null)
+                Icon = BitmapFrame.Create(streamInfo.Stream);
+        }
+        catch { }
+    }
+
+    private void ToggleWindowVisibility()
+    {
+        if (IsVisible)
+        {
+            Hide();
+        }
+        else
+        {
+            Show();
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+            Activate();
+        }
+    }
+
+    private void ExitApplication()
+    {
+        _allowClose = true;
+        _tray.Dispose();
+        Close();
+        Application.Current.Shutdown();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
+        _tray.Dispose();
+        base.OnClosing(e);
     }
 
     private void OpenSettingsLogs()
@@ -43,6 +113,7 @@ public partial class MainWindow : Window
     {
         SettingsStore.Save(_settings);
         _homeView.RefreshProfileTitle();
+        _tray.UpdateState(_orchestrator.State, _settings.GetActiveProfileTitle());
     }
 
     private void BtnThemeToggle_Click(object sender, RoutedEventArgs e)
