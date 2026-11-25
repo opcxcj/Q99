@@ -106,6 +106,29 @@ public sealed class ProcessSupervisor : IDisposable
         }
     }
 
+    public void StopProcess(Process? proc)
+    {
+        if (proc == null) return;
+        lock (_lock)
+        {
+            _processes.Remove(proc);
+        }
+
+        try
+        {
+            if (!proc.HasExited)
+            {
+                proc.Kill(entireProcessTree: true);
+                proc.WaitForExit(1000);
+            }
+        }
+        catch { }
+        finally
+        {
+            proc.Dispose();
+        }
+    }
+
     private void CleanupExitedLocked()
     {
         lock (_lock)
