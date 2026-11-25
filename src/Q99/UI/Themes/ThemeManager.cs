@@ -9,20 +9,27 @@ public static class ThemeManager
     {
         var res = Application.Current.Resources;
 
-        Set(res, "BgBrush", dark ? "#0F172A" : "#F8FAFC");
-        Set(res, "SurfaceBrush", dark ? "#1E293B" : "#FFFFFF");
-        Set(res, "BorderBrush", dark ? "#334155" : "#E2E8F0");
+        Set(res, "BgBrush", dark ? "#0B1120" : "#F3F6FB");
+        Set(res, "SurfaceBrush", dark ? "#131C31" : "#FFFFFF");
+        Set(res, "SurfaceAltBrush", dark ? "#1A2540" : "#F8FAFC");
+        Set(res, "BorderBrush", dark ? "#273552" : "#E2E8F0");
         Set(res, "TextPrimaryBrush", dark ? "#F8FAFC" : "#0F172A");
         Set(res, "TextSecondaryBrush", dark ? "#94A3B8" : "#64748B");
 
-        Set(res, "CircleOffFillBrush", dark ? "#1E293B" : "#E4EBF1");
-        Set(res, "CircleOffBorderBrush", dark ? "#334155" : "#CBD5E1");
-        Set(res, "CircleConnectingFillBrush", dark ? "#451A03" : "#FEF3C7");
-        Set(res, "CircleConnectingBorderBrush", dark ? "#D97706" : "#F59E0B");
-        Set(res, "CircleOnFillBrush", dark ? "#1E3A8A" : "#DBEAFE");
-        Set(res, "CircleOnBorderBrush", dark ? "#3B82F6" : "#2563EB");
+        Set(res, "AccentBrush", dark ? "#38BDF8" : "#2563EB");
+        Set(res, "AccentHoverBrush", dark ? "#0EA5E9" : "#1D4ED8");
+        Set(res, "AccentSoftBrush", dark ? "#172E4D" : "#EFF6FF");
 
-        Set(res, "AccentBrush", dark ? "#3B82F6" : "#2563EB");
+        Set(res, "SuccessBrush", dark ? "#34D399" : "#059669");
+        Set(res, "SuccessSoftBrush", dark ? "#0D2E29" : "#ECFDF5");
+
+        Set(res, "WarningBrush", dark ? "#FBBF24" : "#D97706");
+        Set(res, "WarningSoftBrush", dark ? "#2D210B" : "#FFFBEB");
+
+        Set(res, "DangerBrush", dark ? "#F87171" : "#DC2626");
+        Set(res, "DangerSoftBrush", dark ? "#32151C" : "#FEF2F2");
+
+        Set(res, "TrackBrush", dark ? "#1E293B" : "#E2E8F0");
     }
 
     private static void Set(ResourceDictionary res, string key, string hex)
