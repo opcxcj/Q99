@@ -36,7 +36,6 @@ public partial class SettingsView : UserControl
         _orchestrator = orchestrator;
         _onChanged = onChanged;
 
-        // بروزرسانی لاگ به صورت محدودشده (حداکثر هر 300ms و فقط وقتی صفحه دیده می‌شود) برای جلوگیری از فشار GPU/حافظه
         _logTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(300)
@@ -48,7 +47,6 @@ public partial class SettingsView : UserControl
                 RefreshLogs();
         };
 
-        // ذخیره با تاخیر برای جلوگیری از نوشتن مداوم روی هارد هنگام تایپ
         _saveDebounceTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(500)
@@ -66,6 +64,12 @@ public partial class SettingsView : UserControl
         Unloaded += (_, _) => FlushSave();
 
         LoadFromSettings();
+    }
+
+    public void ScrollToLogs()
+    {
+        RefreshLogs();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => SettingsScroll.ScrollToEnd());
     }
 
     private void OnLogsUpdated()
