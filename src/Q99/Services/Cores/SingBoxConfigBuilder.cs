@@ -19,7 +19,7 @@ public static class SingBoxConfigBuilder
             new { protocol = "dns", action = "hijack-dns" },
             new
             {
-                process_name = new[] { "aether.exe", "psiphon-tunnel-core.exe" },
+                process_name = new[] { "aether.exe", "psiphon-tunnel-core.exe", "lyrebird.exe" },
                 outbound = "direct-out"
             },
             new { ip_is_private = true, outbound = "direct-out" }
