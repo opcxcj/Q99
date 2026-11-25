@@ -1,0 +1,32 @@
+namespace Q99.Services.Config;
+
+public static class AppPaths
+{
+    public static string BaseDir { get; } = AppContext.BaseDirectory;
+    public static string CoresDir { get; } = Path.Combine(BaseDir, "bin-cores");
+
+    public static bool IsPortable =>
+        File.Exists(Path.Combine(BaseDir, "portable.flag"));
+
+    public static string DataDir { get; } = ResolveDataDir();
+    public static string RuntimeDir { get; } = EnsureDir(Path.Combine(DataDir, "runtime"));
+    public static string SettingsFile { get; } = Path.Combine(DataDir, "settings.json");
+
+    private static string ResolveDataDir()
+    {
+        string path = IsPortable
+            ? Path.Combine(BaseDir, "data")
+            : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Q99",
+                "data");
+
+        return EnsureDir(path);
+    }
+
+    private static string EnsureDir(string path)
+    {
+        Directory.CreateDirectory(path);
+        return path;
+    }
+}
