@@ -21,14 +21,26 @@ public partial class HomeView : UserControl
         _orchestrator = orchestrator;
         _stats = stats;
 
-        _orchestrator.StateChanged += state => Dispatcher.Invoke(() => ApplyState(state));
-        _stats.StatsUpdated += s => Dispatcher.Invoke(() => UpdateStats(s));
+        _orchestrator.StateChanged += OnStateChanged;
+        _stats.StatsUpdated += OnStatsUpdated;
 
         Loaded += (_, _) =>
         {
             RefreshProfileTitle();
             ApplyState(_orchestrator.State);
         };
+    }
+
+    private void OnStateChanged(ConnectionState state)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() => ApplyState(state));
+    }
+
+    private void OnStatsUpdated(TrafficStats stats)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() => UpdateStats(stats));
     }
 
     public void RefreshProfileTitle() => TxtProfileName.Text = _settings.GetActiveProfileTitle();
@@ -38,6 +50,7 @@ public partial class HomeView : UserControl
     {
         if (_orchestrator.State == ConnectionState.Disconnected)
         {
+            DisposeConnectCts();
             _connectCts = new CancellationTokenSource();
             try
             {
@@ -52,10 +65,18 @@ public partial class HomeView : UserControl
         }
         else
         {
-            _connectCts?.Cancel();
+            try { _connectCts?.Cancel(); } catch { }
+            DisposeConnectCts();
             _stats.Stop();
             _orchestrator.Disconnect();
         }
+    }
+
+    private void DisposeConnectCts()
+    {
+        var old = _connectCts;
+        _connectCts = null;
+        old?.Dispose();
     }
 
     private void ApplyState(ConnectionState state)
