@@ -4,7 +4,8 @@ public enum ConnectionState
 {
     Disconnected,
     Connecting,
-    Connected
+    Connected,
+    Reconnecting
 }
 
 public sealed record TrafficStats(
