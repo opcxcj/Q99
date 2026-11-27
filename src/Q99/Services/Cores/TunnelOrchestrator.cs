@@ -20,12 +20,20 @@ public sealed class TunnelOrchestrator : IDisposable
     private readonly Queue<string> _logs = new(MaxLogLines + 1);
     private readonly Queue<string> _recentErrors = new(8);
     private readonly object _logLock = new();
+
+    private CancellationTokenSource? _watchdogCts;
+    private Q99Settings? _activeCfg;
+    private Process? _activeAether;
+    private Process? _activeSingBox;
+    private bool _networkHooked;
+    private volatile bool _userStopping;
     private bool _disposed;
 
     public string ActiveTunInterfaceName { get; private set; } = SingBoxConfigBuilder.TunInterfaceName;
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
     public event Action<ConnectionState>? StateChanged;
     public event Action<ConnectionProgress>? ProgressChanged;
+    public event Action<string>? ConnectionLost;
     public event Action? LogsUpdated;
 
     public TunnelOrchestrator()
@@ -46,9 +54,17 @@ public sealed class TunnelOrchestrator : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (State != ConnectionState.Disconnected) return;
 
+        _userStopping = false;
+        _activeCfg = cfg;
         ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         lock (_logLock) _recentErrors.Clear();
+
         SetState(ConnectionState.Connecting);
+        await ConnectInternalAsync(cfg, ct);
+    }
+
+    private async Task ConnectInternalAsync(Q99Settings cfg, CancellationToken ct)
+    {
         ReportProgress(8, "Checking cache & core binaries...");
 
         try
@@ -57,7 +73,8 @@ public sealed class TunnelOrchestrator : IDisposable
             EnsureCacheClean(logAlways: true);
 
             ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
-            var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, Log);
+            var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, OnCoreOutput);
+            _activeAether = aetherProc;
 
             bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether &&
                              cfg.TorStyle != TorRoutingStyle.TorThenWarp;
@@ -79,17 +96,23 @@ public sealed class TunnelOrchestrator : IDisposable
                 ReportProgress(82, "Applying DNS leak firewall guard...");
                 Log("Applying DNS leak firewall guard...");
                 _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName);
+                HookNetworkChange(true);
             }
 
             ReportProgress(88, "Preparing TUN adapter...");
             WintunCleanup.RemoveStaleQ99Adapters(Log);
 
-            ActiveTunInterfaceName = await StartSingBoxWithTunFallbackAsync(
+            var (tunName, sbProc) = await StartSingBoxWithTunFallbackAsync(
                 cfg, aetherProc, targetSocksPort, isTcpOnly, ct);
+
+            ActiveTunInterfaceName = tunName;
+            _activeSingBox = sbProc;
 
             ReportProgress(100, "Connected");
             SetState(ConnectionState.Connected);
             Log($"Q99 tunnel verified and active ({ActiveTunInterfaceName}).");
+
+            StartWatchdog();
         }
         catch
         {
@@ -98,7 +121,7 @@ public sealed class TunnelOrchestrator : IDisposable
         }
     }
 
-    private async Task<string> StartSingBoxWithTunFallbackAsync(
+    private async Task<(string TunName, Process SingBoxProc)> StartSingBoxWithTunFallbackAsync(
         Q99Settings cfg,
         Process aetherProc,
         int targetSocksPort,
@@ -135,7 +158,8 @@ public sealed class TunnelOrchestrator : IDisposable
 
             try
             {
-                return await WaitForTunAdapterAsync(aetherProc, sbProc, iface, TimeSpan.FromSeconds(15), ct);
+                string actualName = await WaitForTunAdapterAsync(aetherProc, sbProc, iface, TimeSpan.FromSeconds(15), ct);
+                return (actualName, sbProc);
             }
             catch (Exception ex) when (i < candidates.Length - 1 && !ct.IsCancellationRequested && IsProcessRunning(aetherProc))
             {
@@ -150,8 +174,137 @@ public sealed class TunnelOrchestrator : IDisposable
         throw lastEx ?? new InvalidOperationException("Failed to start sing-box TUN adapter.");
     }
 
+    private void StartWatchdog()
+    {
+        StopWatchdog();
+        var cts = new CancellationTokenSource();
+        _watchdogCts = cts;
+        _ = WatchdogLoopAsync(cts.Token);
+    }
+
+    private void StopWatchdog()
+    {
+        var old = Interlocked.Exchange(ref _watchdogCts, null);
+        if (old != null)
+        {
+            try { old.Cancel(); } catch { }
+            old.Dispose();
+        }
+    }
+
+    private async Task WatchdogLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_userStopping || _disposed) return;
+
+                bool aetherDead = _activeAether == null || !IsProcessRunning(_activeAether);
+                bool sbDead = _activeSingBox == null || !IsProcessRunning(_activeSingBox);
+
+                if (aetherDead || sbDead)
+                {
+                    Log(aetherDead
+                        ? "Aether core exited unexpectedly. Attempting reconnect..."
+                        : "sing-box TUN exited unexpectedly. Attempting reconnect...");
+                    await HandleUnexpectedDropAsync(ct);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task HandleUnexpectedDropAsync(CancellationToken ct)
+    {
+        if (_userStopping || _disposed || _activeCfg == null) return;
+
+        SetState(ConnectionState.Reconnecting);
+        ReportProgress(35, "Connection lost, reconnecting...");
+
+        for (int attempt = 1; attempt <= 2 && !ct.IsCancellationRequested && !_userStopping; attempt++)
+        {
+            try
+            {
+                _supervisor.StopAll();
+                _activeAether = null;
+                _activeSingBox = null;
+                WintunCleanup.RemoveStaleQ99Adapters();
+                await Task.Delay(1500, ct);
+
+                ReportProgress(45, $"Reconnecting (attempt {attempt}/2)...");
+                await ConnectInternalAsync(_activeCfg, ct);
+                return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                Log($"Auto-reconnect attempt {attempt} failed: {ex.Message}");
+            }
+        }
+
+        if (!_userStopping && !_disposed)
+        {
+            Disconnect();
+            ConnectionLost?.Invoke("Tunnel connection dropped and automatic reconnect failed.");
+        }
+    }
+
+    private void OnCoreOutput(string msg)
+    {
+        Log($"[aether] {msg}");
+        if (_userStopping || _disposed) return;
+
+        if (State == ConnectionState.Connected &&
+            msg.Contains("reconnect", StringComparison.OrdinalIgnoreCase))
+        {
+            SetState(ConnectionState.Reconnecting);
+            ReportProgress(60, "Core reconnecting...");
+        }
+        else if (State == ConnectionState.Reconnecting &&
+                 (msg.Contains("connected", StringComparison.OrdinalIgnoreCase) ||
+                  msg.Contains("listening", StringComparison.OrdinalIgnoreCase) ||
+                  msg.Contains("ready", StringComparison.OrdinalIgnoreCase)))
+        {
+            SetState(ConnectionState.Connected);
+            ReportProgress(100, "Connected");
+        }
+    }
+
+    private void HookNetworkChange(bool subscribe)
+    {
+        if (subscribe && !_networkHooked)
+        {
+            NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+            _networkHooked = true;
+        }
+        else if (!subscribe && _networkHooked)
+        {
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+            _networkHooked = false;
+        }
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || _userStopping || State != ConnectionState.Connected || _activeCfg?.EnableDnsLeakGuard != true)
+            return;
+
+        try { _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName); }
+        catch { }
+    }
+
     public void Disconnect()
     {
+        _userStopping = true;
+        StopWatchdog();
+        HookNetworkChange(false);
+
+        _activeAether = null;
+        _activeSingBox = null;
+
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
         CleanupRuntimeArtifacts();
