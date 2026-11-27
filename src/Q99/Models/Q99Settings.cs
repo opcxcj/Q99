@@ -150,6 +150,7 @@ public sealed class Q99Settings
     public PsiphonMode PsiphonTransportMode { get; set; } = PsiphonMode.Auto;
 
     public TorBridgeMode TorBridgesMode { get; set; } = TorBridgeMode.Auto;
+    public bool TorUseRelays { get; set; } = false;
     public string TorCountry { get; set; } = "";
     public string TorCustomBridges { get; set; } = "";
 
