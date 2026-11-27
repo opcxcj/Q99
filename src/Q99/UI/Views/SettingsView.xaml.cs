@@ -265,6 +265,7 @@ public partial class SettingsView : UserControl
         CmbTorStyle.SelectedIndex = Math.Clamp((int)_settings.TorStyle, 0, CmbTorStyle.Items.Count - 1);
         CmbTorBridgeMode.SelectedIndex = Math.Clamp((int)_settings.TorBridgesMode, 0, CmbTorBridgeMode.Items.Count - 1);
         CmbTorCountry.SelectedIndex = FindCountryIndex(TorCountries, _settings.TorCountry);
+        ChkTorUseRelays.IsChecked = _settings.TorUseRelays;
         TxtTorBridges.Text = _settings.TorCustomBridges;
 
         ChkDnsGuard.IsChecked = _settings.EnableDnsLeakGuard;
@@ -387,6 +388,7 @@ public partial class SettingsView : UserControl
         _settings.TorStyle = (TorRoutingStyle)Math.Max(0, CmbTorStyle.SelectedIndex);
         _settings.TorBridgesMode = (TorBridgeMode)Math.Max(0, CmbTorBridgeMode.SelectedIndex);
         _settings.TorCountry = (CmbTorCountry.SelectedItem as CountryOption)?.Code ?? "";
+        _settings.TorUseRelays = ChkTorUseRelays.IsChecked == true;
         _settings.TorCustomBridges = TxtTorBridges.Text;
 
         _settings.EnableDnsLeakGuard = ChkDnsGuard.IsChecked == true;
