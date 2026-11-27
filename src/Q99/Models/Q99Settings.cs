@@ -48,9 +48,19 @@ public enum PsiphonMode
     Direct
 }
 
+public enum AppColorTheme
+{
+    OceanBlue,
+    Emerald,
+    Violet,
+    Amber,
+    Crimson
+}
+
 public sealed class Q99Settings
 {
     public bool IsDarkMode { get; set; } = false;
+    public AppColorTheme ColorTheme { get; set; } = AppColorTheme.OceanBlue;
 
     // Mode & Ports
     public CoreMode Mode { get; set; } = CoreMode.AetherOnly;
@@ -146,6 +156,9 @@ public sealed class Q99Settings
     // Security / TUN Leak Guard
     public bool EnableDnsLeakGuard { get; set; } = true;
     public bool BlockIpv6Traffic { get; set; } = true;
+
+    public static int SanitizePort(int port, int fallback) =>
+        port is >= 1024 and <= 65535 ? port : fallback;
 
     public string GetActiveProfileTitle() => Mode switch
     {
