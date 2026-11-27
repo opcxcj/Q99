@@ -3,10 +3,9 @@ namespace Q99.Models;
 public enum CoreMode
 {
     AetherOnly,
-    PsiphonOnly,
-    TorViaAether,
-    ChainedPsiphonFirst,
-    ChainedAetherFirst
+    ChainedAetherFirst,
+    TorOnly,
+    WarpThenTor
 }
 
 public enum AetherProtocol
@@ -20,13 +19,6 @@ public enum AetherProtocol
     NestedMasqueH2
 }
 
-public enum TorRoutingStyle
-{
-    WarpThenTor,
-    TorThenWarp,
-    TorOnly
-}
-
 public enum IpScanMode
 {
     IPv4,
@@ -34,11 +26,12 @@ public enum IpScanMode
     Dual
 }
 
-public enum TorBridgeMode
+public enum TorBridgeType
 {
-    Auto,
-    ForceBridges,
-    NoBridges
+    Direct,
+    BuiltInSnowflake,
+    BuiltInObfs4,
+    Custom
 }
 
 public enum PsiphonMode
@@ -57,19 +50,29 @@ public enum AppColorTheme
     Crimson
 }
 
+public enum DarkAppColorTheme
+{
+    PureWhite,
+    ElectricCyan,
+    NeonMint,
+    SoftViolet,
+    WarmGold,
+    CoralRose
+}
+
 public sealed class Q99Settings
 {
     public bool IsDarkMode { get; set; } = false;
     public AppColorTheme ColorTheme { get; set; } = AppColorTheme.OceanBlue;
+    public DarkAppColorTheme DarkColorTheme { get; set; } = DarkAppColorTheme.PureWhite;
 
     // Mode & Ports
     public CoreMode Mode { get; set; } = CoreMode.AetherOnly;
     public AetherProtocol AetherProto { get; set; } = AetherProtocol.MasqueH3;
-    public TorRoutingStyle TorStyle { get; set; } = TorRoutingStyle.WarpThenTor;
 
     public int AetherSocksPort { get; set; } = 1819;
-    public int AetherTorSocksPort { get; set; } = 1820;
     public int PsiphonSocksPort { get; set; } = 10808;
+    public int TorSocksPort { get; set; } = 9050;
 
     // Aether Scan & Connection
     public string ScanMode { get; set; } = "balanced"; // turbo | balanced | thorough | stealth | ironclad
@@ -145,13 +148,13 @@ public sealed class Q99Settings
     public string AetherLogLevel { get; set; } = "info"; // error | warn | info | debug
     public bool AutoReprovision { get; set; } = true;
 
-    // Psiphon & Tor
+    // Psiphon (via Aether)
     public string PsiphonRegion { get; set; } = "";
     public PsiphonMode PsiphonTransportMode { get; set; } = PsiphonMode.Auto;
 
-    public TorBridgeMode TorBridgesMode { get; set; } = TorBridgeMode.Auto;
-    public bool TorUseRelays { get; set; } = false;
-    public string TorCountry { get; set; } = "";
+    // Official Tor Core
+    public string TorExitCountry { get; set; } = "";
+    public TorBridgeType TorBridgeMode { get; set; } = TorBridgeType.Direct;
     public string TorCustomBridges { get; set; } = "";
 
     // Security / TUN Leak Guard
@@ -164,17 +167,15 @@ public sealed class Q99Settings
     public string GetActiveProfileTitle() => Mode switch
     {
         CoreMode.AetherOnly => GetAetherProtoLabel(),
-        CoreMode.PsiphonOnly => string.IsNullOrWhiteSpace(PsiphonRegion)
-            ? "Psiphon (Auto)"
-            : $"Psiphon ({PsiphonRegion.Trim().ToUpperInvariant()})",
-        CoreMode.TorViaAether => TorStyle switch
-        {
-            TorRoutingStyle.WarpThenTor => "Tor (WARP → Tor)",
-            TorRoutingStyle.TorThenWarp => "Tor (Tor → WARP)",
-            _ => "Tor (Tor Only)"
-        },
-        CoreMode.ChainedPsiphonFirst => "Chained (Psiphon → Aether)",
-        CoreMode.ChainedAetherFirst => "Chained (Aether → Psiphon)",
+        CoreMode.ChainedAetherFirst => string.IsNullOrWhiteSpace(PsiphonRegion)
+            ? "Chained (Aether → Psiphon)"
+            : $"Aether → Psiphon ({PsiphonRegion.Trim().ToUpperInvariant()})",
+        CoreMode.TorOnly => string.IsNullOrWhiteSpace(TorExitCountry)
+            ? "Tor (Official Core)"
+            : $"Tor ({TorExitCountry.Trim().ToUpperInvariant()})",
+        CoreMode.WarpThenTor => string.IsNullOrWhiteSpace(TorExitCountry)
+            ? "Aether → Tor"
+            : $"Aether → Tor ({TorExitCountry.Trim().ToUpperInvariant()})",
         _ => "Q99"
     };
 
