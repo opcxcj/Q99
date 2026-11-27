@@ -505,6 +505,9 @@
                             </StackPanel>
                         </Grid>
 
+                        <CheckBox x:Name="ChkTorUseRelays" Content="Use Onionoo Relays as Bridges (--tor-relays)"
+                                  Checked="OnAnyChanged" Unchecked="OnAnyChanged" Margin="0,0,0,8"/>
+
                         <TextBlock Text="Custom Tor Bridges (--tor-bridge, one per line)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
                         <TextBox x:Name="TxtTorBridges" TextChanged="OnAnyChanged" AcceptsReturn="True" Height="56"
                                  TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
