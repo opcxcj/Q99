@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Security;
@@ -11,7 +12,7 @@ namespace Q99.Services.Cores;
 
 public sealed record ConnectionProgress(int Percent, string Stage);
 
-public sealed class TunnelOrchestrator : IDisposable
+public sealed partial class TunnelOrchestrator : IDisposable
 {
     private const int MaxLogLines = 200;
 
@@ -25,6 +26,7 @@ public sealed class TunnelOrchestrator : IDisposable
     private Q99Settings? _activeCfg;
     private Process? _activeAether;
     private Process? _activeSingBox;
+    private string? _liveTorHint;
     private bool _networkHooked;
     private volatile bool _userStopping;
     private bool _disposed;
@@ -56,6 +58,7 @@ public sealed class TunnelOrchestrator : IDisposable
 
         _userStopping = false;
         _activeCfg = cfg;
+        _liveTorHint = null;
         ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
         lock (_logLock) _recentErrors.Clear();
 
@@ -72,28 +75,15 @@ public sealed class TunnelOrchestrator : IDisposable
             ValidateRequiredBinaries(cfg);
             EnsureCacheClean(logAlways: true);
 
-            ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
-            var (aetherProc, targetSocksPort) = AetherRunner.Start(_supervisor, cfg, OnCoreOutput);
+            var (aetherProc, targetSocksPort) = await StartAndVerifyCoreAsync(cfg, ct);
             _activeAether = aetherProc;
 
             bool isTcpOnly = cfg.Mode == CoreMode.TorViaAether &&
                              cfg.TorStyle != TorRoutingStyle.TorThenWarp;
 
-            var handshakeTimeout = cfg.Mode == CoreMode.TorViaAether
-                ? TimeSpan.FromSeconds(110)
-                : cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst
-                    ? TimeSpan.FromSeconds(75)
-                    : TimeSpan.FromSeconds(Math.Max(50, cfg.MasqueStartupSecs + 25));
-
-            ReportProgress(42, "Waiting for local SOCKS5 listener...");
-            await WaitForPortAsync(aetherProc, targetSocksPort, TimeSpan.FromSeconds(25), ct);
-
-            ReportProgress(65, "Verifying real tunnel connectivity...");
-            await VerifySocksConnectivityAsync(aetherProc, targetSocksPort, handshakeTimeout, ct);
-
             if (cfg.EnableDnsLeakGuard)
             {
-                ReportProgress(82, "Applying DNS leak firewall guard...");
+                ReportProgress(84, "Applying DNS leak firewall guard...");
                 Log("Applying DNS leak firewall guard...");
                 _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName);
                 HookNetworkChange(true);
@@ -119,6 +109,91 @@ public sealed class TunnelOrchestrator : IDisposable
             Disconnect();
             throw;
         }
+    }
+
+    private async Task<(Process AetherProc, int TargetSocksPort)> StartAndVerifyCoreAsync(
+        Q99Settings cfg, CancellationToken ct)
+    {
+        // حالت Psiphon Only: اگر در مود Auto وصل نشد، خودکار با مود CDN (Meek) تلاش می‌کند
+        if (cfg.Mode == CoreMode.PsiphonOnly)
+        {
+            var firstTimeout = cfg.PsiphonTransportMode == PsiphonMode.Auto
+                ? TimeSpan.FromSeconds(38)
+                : TimeSpan.FromSeconds(75);
+
+            try
+            {
+                return await LaunchAndProbeOnceAsync(cfg, firstTimeout, null, null, null, ct);
+            }
+            catch (Exception ex) when (cfg.PsiphonTransportMode == PsiphonMode.Auto && !ct.IsCancellationRequested && !_userStopping)
+            {
+                Log($"Psiphon Auto failed ({ex.Message}). Switching to CDN fronting (--psiphon-mode cdn)...");
+                _supervisor.StopAll();
+                await Task.Delay(500, ct);
+                ReportProgress(30, "Retrying Psiphon via CDN fronting...");
+                return await LaunchAndProbeOnceAsync(cfg, TimeSpan.FromSeconds(65), PsiphonMode.Cdn, null, null, ct);
+            }
+        }
+
+        // حالت Tor: زمان طولانی‌تر برای بوست‌استرپ و در صورت گیر کردن، تلاش مجدد با پل‌ها/رله‌ها
+        if (cfg.Mode == CoreMode.TorViaAether)
+        {
+            bool canRetryWithBridges = cfg.TorBridgesMode != TorBridgeMode.NoBridges &&
+                                       (cfg.TorBridgesMode == TorBridgeMode.Auto || !cfg.TorUseRelays);
+
+            var firstTimeout = canRetryWithBridges
+                ? TimeSpan.FromSeconds(95)
+                : TimeSpan.FromSeconds(160);
+
+            try
+            {
+                return await LaunchAndProbeOnceAsync(cfg, firstTimeout, null, null, null, ct);
+            }
+            catch (Exception ex) when (canRetryWithBridges && !ct.IsCancellationRequested && !_userStopping)
+            {
+                bool useRelays = cfg.TorStyle == TorRoutingStyle.WarpThenTor;
+                Log($"Tor attempt 1 stalled ({ex.Message}). Retrying with forced bridges{(useRelays ? " + relays" : "")}...");
+                _supervisor.StopAll();
+                _liveTorHint = null;
+                await Task.Delay(600, ct);
+                ReportProgress(32, useRelays ? "Retrying Tor with bridges & relays..." : "Retrying Tor with forced bridges...");
+                return await LaunchAndProbeOnceAsync(
+                    cfg,
+                    TimeSpan.FromSeconds(110),
+                    null,
+                    TorBridgeMode.ForceBridges,
+                    useRelays ? true : null,
+                    ct);
+            }
+        }
+
+        var defaultTimeout = cfg.Mode is CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst
+            ? TimeSpan.FromSeconds(75)
+            : TimeSpan.FromSeconds(Math.Max(50, cfg.MasqueStartupSecs + 25));
+
+        return await LaunchAndProbeOnceAsync(cfg, defaultTimeout, null, null, null, ct);
+    }
+
+    private async Task<(Process AetherProc, int TargetSocksPort)> LaunchAndProbeOnceAsync(
+        Q99Settings cfg,
+        TimeSpan handshakeTimeout,
+        PsiphonMode? psiphonModeOverride,
+        TorBridgeMode? torBridgeOverride,
+        bool? torRelaysOverride,
+        CancellationToken ct)
+    {
+        _liveTorHint = null;
+        ReportProgress(25, $"Starting {cfg.GetActiveProfileTitle()}...");
+        var (aetherProc, targetSocksPort) = AetherRunner.Start(
+            _supervisor, cfg, OnCoreOutput, psiphonModeOverride, torBridgeOverride, torRelaysOverride);
+
+        ReportProgress(40, "Waiting for local SOCKS5 listener...");
+        await WaitForPortAsync(aetherProc, targetSocksPort, TimeSpan.FromSeconds(25), ct);
+
+        ReportProgress(55, "Verifying real tunnel connectivity...");
+        await VerifySocksConnectivityAsync(aetherProc, targetSocksPort, handshakeTimeout, ct);
+
+        return (aetherProc, targetSocksPort);
     }
 
     private async Task<(string TunName, Process SingBoxProc)> StartSingBoxWithTunFallbackAsync(
@@ -252,10 +327,35 @@ public sealed class TunnelOrchestrator : IDisposable
         }
     }
 
+    [GeneratedRegex(@"(\d{1,3})%")]
+    private static partial Regex PercentRegex();
+
     private void OnCoreOutput(string msg)
     {
         Log($"[aether] {msg}");
         if (_userStopping || _disposed) return;
+
+        if (State == ConnectionState.Connecting)
+        {
+            if (_activeCfg?.Mode == CoreMode.TorViaAether)
+            {
+                var m = PercentRegex().Match(msg);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out int pct))
+                {
+                    pct = Math.Clamp(pct, 0, 100);
+                    _liveTorHint = $"Tor bootstrap {pct}%";
+                    int bar = 50 + (pct * 30 / 100);
+                    ReportProgress(bar, _liveTorHint + "...");
+                }
+                else if (msg.Contains("bridge", StringComparison.OrdinalIgnoreCase) ||
+                         msg.Contains("onionoo", StringComparison.OrdinalIgnoreCase))
+                {
+                    _liveTorHint = "Fetching Tor bridges/relays";
+                    ReportProgress(60, _liveTorHint + "...");
+                }
+            }
+            return;
+        }
 
         if (State == ConnectionState.Connected &&
             msg.Contains("reconnect", StringComparison.OrdinalIgnoreCase))
@@ -304,6 +404,7 @@ public sealed class TunnelOrchestrator : IDisposable
 
         _activeAether = null;
         _activeSingBox = null;
+        _liveTorHint = null;
 
         _supervisor.StopAll();
         _leakGuard.CleanupStaleRules();
@@ -363,7 +464,7 @@ public sealed class TunnelOrchestrator : IDisposable
         catch { }
     }
 
-    private static void ValidateRequiredBinaries(Q99Settings cfg)
+    private void ValidateRequiredBinaries(Q99Settings cfg)
     {
         EnsureExists("aether.exe");
         EnsureExists("sing-box.exe");
@@ -379,6 +480,14 @@ public sealed class TunnelOrchestrator : IDisposable
                     "Required file missing in bin-cores/ or bin-cores/pt/: psiphon-tunnel-core.exe",
                     direct);
             }
+        }
+
+        if (cfg.Mode == CoreMode.TorViaAether)
+        {
+            string lyrebirdDirect = Path.Combine(AppPaths.CoresDir, "lyrebird.exe");
+            string lyrebirdPt = Path.Combine(AppPaths.CoresDir, "pt", "lyrebird.exe");
+            if (!File.Exists(lyrebirdDirect) && !File.Exists(lyrebirdPt))
+                Log("Warning: pt/lyrebird.exe not found; obfs4/webtunnel Tor bridges may not work.");
         }
     }
 
@@ -422,8 +531,12 @@ public sealed class TunnelOrchestrator : IDisposable
             ThrowIfExited(proc, "Core");
 
             attempt++;
-            int progress = Math.Min(80, 65 + Math.Min(14, attempt * 2));
-            ReportProgress(progress, $"Verifying internet through tunnel (try {attempt})...");
+            string stageText = !string.IsNullOrEmpty(_liveTorHint)
+                ? $"{_liveTorHint} (verifying {attempt})..."
+                : $"Verifying internet through tunnel (try {attempt})...";
+
+            int progress = Math.Min(82, 56 + Math.Min(24, attempt * 2));
+            ReportProgress(progress, stageText);
 
             string host = attempt % 2 == 1 ? "cp.cloudflare.com" : "www.gstatic.com";
             if (await ProbeHttpThroughSocks5Async(socksPort, host, 80, "/generate_204", ct))
@@ -432,7 +545,7 @@ public sealed class TunnelOrchestrator : IDisposable
                 return;
             }
 
-            await Task.Delay(1200, ct);
+            await Task.Delay(1800, ct);
         }
 
         throw new TimeoutException(
@@ -443,7 +556,7 @@ public sealed class TunnelOrchestrator : IDisposable
         int socksPort, string targetHost, int targetPort, string path, CancellationToken ct)
     {
         using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        probeCts.CancelAfter(TimeSpan.FromSeconds(7));
+        probeCts.CancelAfter(TimeSpan.FromSeconds(8));
 
         try
         {
