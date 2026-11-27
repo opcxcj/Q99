@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.1.0)"
+        description: "Release version (e.g. 1.2.0)"
         required: true
-        default: "1.1.0"
+        default: "1.2.0"
         type: string
       create_release:
         description: "Publish GitHub Release automatically"
@@ -71,7 +71,7 @@ jobs:
           New-Item -ItemType Directory -Path $coresDir -Force | Out-Null
           New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 
-          # --- 1. دانلود Aether (شامل aether.exe + psiphon + lyrebird) ---
+          # --- 1. دانلود Aether + Psiphon ---
           $aeApi = if ($env:AETHER_TAG -eq "latest") {
             "https://api.github.com/repos/$env:AETHER_REPO/releases/latest"
           } else {
@@ -104,7 +104,38 @@ jobs:
           if (-not $aetherExe) { throw "aether.exe not found inside archive." }
           Copy-Item -Path (Join-Path $aetherExe.DirectoryName "*") -Destination $coresDir -Recurse -Force
 
-          # --- 2. دانلود sing-box ---
+          # --- 2. دانلود آخرین نسخه پایدار Official Tor Expert Bundle ---
+          $torIndexHtml = (Invoke-WebRequest -Uri "https://dist.torproject.org/torbrowser/" -UseBasicParsing).Content
+          $torVersions = [regex]::Matches($torIndexHtml, 'href="(\d+\.\d+(?:\.\d+)?)/"') |
+                         ForEach-Object { $_.Groups[1].Value } |
+                         Sort-Object { [version]$_ } -Descending
+
+          $torUrl = $null
+          foreach ($tv in $torVersions) {
+            $verUrl = "https://dist.torproject.org/torbrowser/$tv/"
+            $verHtml = (Invoke-WebRequest -Uri $verUrl -UseBasicParsing).Content
+            $m = [regex]::Match($verHtml, 'href="(tor-expert-bundle-windows-x86_64-[^"]+\.tar\.gz)"')
+            if ($m.Success) {
+              $torUrl = "$verUrl$($m.Groups[1].Value)"
+              break
+            }
+          }
+          if (-not $torUrl) { throw "Latest Tor Expert Bundle windows-x86_64 tar.gz not found." }
+
+          Write-Host "Downloading Official Tor Expert Bundle: $torUrl"
+          $torTar = Join-Path $tmpDir "tor-expert-bundle.tar.gz"
+          $torBundleDir = Join-Path $coresDir "tor-bundle"
+          if (Test-Path $torBundleDir) { Remove-Item $torBundleDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $torBundleDir -Force | Out-Null
+
+          Invoke-WebRequest -Uri $torUrl -OutFile $torTar
+          tar -xzf $torTar -C $torBundleDir
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract Tor Expert Bundle." }
+          if (-not (Test-Path (Join-Path $torBundleDir "tor\tor.exe"))) {
+            throw "tor.exe not found inside extracted Tor Expert Bundle."
+          }
+
+          # --- 3. دانلود sing-box ---
           $sbApi = if ($env:SINGBOX_TAG -eq "latest") {
             "https://api.github.com/repos/$env:SINGBOX_REPO/releases/latest"
           } else {
@@ -124,7 +155,7 @@ jobs:
           if (-not $sbExe) { throw "sing-box.exe not found inside archive." }
           Copy-Item -Path $sbExe.FullName -Destination (Join-Path $coresDir "sing-box.exe") -Force
 
-          # --- 3. دانلود Wintun ---
+          # --- 4. دانلود Wintun ---
           if (-not (Test-Path (Join-Path $coresDir "wintun.dll"))) {
             Write-Host "Downloading Wintun: $env:WINTUN_URL"
             $wtZip = Join-Path $tmpDir "wintun.zip"
