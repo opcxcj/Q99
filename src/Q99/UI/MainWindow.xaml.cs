@@ -36,7 +36,7 @@ public partial class MainWindow : Window
             TxtVersion.Text = $"v{ver.Major}.{ver.Minor}.{ver.Build}";
 
         _homeView = new HomeView(_settings, orchestrator, stats, OpenSettingsLogs);
-        _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged);
+        _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged, OnThemeSettingsChanged);
 
         _tray = new TrayIconService(
             this,
@@ -85,6 +85,7 @@ public partial class MainWindow : Window
     private void ExitApplication()
     {
         _allowClose = true;
+        _homeView.Cleanup();
         _tray.Dispose();
         Close();
         Application.Current.Shutdown();
@@ -99,6 +100,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _homeView.Cleanup();
         _tray.Dispose();
         base.OnClosing(e);
     }
@@ -116,13 +118,20 @@ public partial class MainWindow : Window
         _tray.UpdateState(_orchestrator.State, _settings.GetActiveProfileTitle());
     }
 
-    private void BtnThemeToggle_Click(object sender, RoutedEventArgs e)
+    private void OnThemeSettingsChanged()
     {
-        _settings.IsDarkMode = !_settings.IsDarkMode;
-        ThemeManager.ApplyTheme(_settings.IsDarkMode);
+        ThemeManager.ApplyTheme(_settings.IsDarkMode, _settings.ColorTheme);
         SettingsStore.Save(_settings);
         UpdateThemePill();
         _homeView.RefreshVisualState();
+        SelectTab(MainContent.Content == _homeView);
+    }
+
+    private void BtnThemeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.IsDarkMode = !_settings.IsDarkMode;
+        _settingsView.SyncThemeSelection();
+        OnThemeSettingsChanged();
     }
 
     private void UpdateThemePill()
