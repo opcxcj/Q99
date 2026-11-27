@@ -120,7 +120,7 @@ public partial class MainWindow : Window
 
     private void OnThemeSettingsChanged()
     {
-        ThemeManager.ApplyTheme(_settings.IsDarkMode, _settings.ColorTheme);
+        ThemeManager.ApplyTheme(_settings.IsDarkMode, _settings.ColorTheme, _settings.DarkColorTheme);
         SettingsStore.Save(_settings);
         UpdateThemePill();
         _homeView.RefreshVisualState();
