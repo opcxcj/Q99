@@ -136,7 +136,8 @@ public sealed class StatsMonitor : IDisposable
             }
 
             string? info = await TryFetchFromCloudflareTraceAsync(ct)
-                        ?? await TryFetchFromIpWhoIsAsync(ct);
+                        ?? await TryFetchFromIpWhoIsAsync(ct)
+                        ?? await TryFetchFromIpifyAsync(ct);
 
             if (!string.IsNullOrEmpty(info))
             {
@@ -191,6 +192,19 @@ public sealed class StatsMonitor : IDisposable
 
             if (IPAddress.TryParse(ip, out _))
                 return string.IsNullOrWhiteSpace(cc) ? ip : $"{ip} · {cc.ToUpperInvariant()}";
+        }
+        catch { }
+
+        return null;
+    }
+
+    private async Task<string?> TryFetchFromIpifyAsync(CancellationToken ct)
+    {
+        try
+        {
+            string ip = (await _http.GetStringAsync("https://api.ipify.org", ct)).Trim();
+            if (IPAddress.TryParse(ip, out _))
+                return ip;
         }
         catch { }
 
