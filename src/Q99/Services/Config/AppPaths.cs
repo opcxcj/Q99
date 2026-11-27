@@ -6,6 +6,7 @@ public static class AppPaths
 {
     public static string BaseDir { get; } = AppContext.BaseDirectory;
     public static string CoresDir { get; } = Path.Combine(BaseDir, "bin-cores");
+    public static string TorBundleDir { get; } = Path.Combine(CoresDir, "tor-bundle");
 
     public static bool IsPortable =>
         File.Exists(Path.Combine(BaseDir, "portable.flag"));
@@ -13,6 +14,7 @@ public static class AppPaths
     public static string DataDir { get; } = ResolveDataDir();
     public static string RuntimeDir { get; } = EnsureDir(Path.Combine(DataDir, "runtime"));
     public static string AetherDir { get; } = EnsureDir(Path.Combine(DataDir, "aether"));
+    public static string TorDataDir { get; } = EnsureDir(Path.Combine(DataDir, "tor-state"));
     public static string SettingsFile { get; } = Path.Combine(DataDir, "settings.json");
 
     private static string ResolveDataDir()
