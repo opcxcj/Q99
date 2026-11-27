@@ -12,9 +12,9 @@ public static class SingBoxConfigBuilder
     {
         string ifaceName = string.IsNullOrWhiteSpace(tunInterfaceName) ? TunInterfaceName : tunInterfaceName;
 
-        var tunAddresses = cfg.BlockIpv6Traffic
-            ? new[] { "172.19.0.1/30" }
-            : new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
+        // آدرس ULA IPv6 همیشه روی TUN ست می‌شود تا در صورت فعال بودن BlockIpv6Traffic
+        // روت‌های IPv6 سیستم به داخل TUN هدایت شده و توسط قانون ip_version=6 -> reject مسدود شوند (جلوگیری از نشت IPv6 بومی)
+        var tunAddresses = new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
 
         string candidateDns = string.IsNullOrWhiteSpace(cfg.TunnelDns)
             ? "1.1.1.1"
