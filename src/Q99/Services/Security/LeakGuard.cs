@@ -107,11 +107,11 @@ public sealed class LeakGuard
             ruleObj = Activator.CreateInstance(ruleType)!;
             dynamic rule = ruleObj;
             rule.Name = ruleName;
-            rule.Description = "Q99 DNS leak prevention on physical adapters.";
+            rule.Description = "Q99 DNS & DoT leak prevention on physical adapters.";
             rule.Direction = NET_FW_RULE_DIR_OUT;
             rule.Action = NET_FW_ACTION_BLOCK;
             rule.Protocol = protocol;
-            rule.RemotePorts = "53";
+            rule.RemotePorts = "53,853";
             rule.Interfaces = interfaces;
             rule.Profiles = NET_FW_PROFILE2_ALL;
             rule.Enabled = true;
