@@ -11,7 +11,10 @@ public static class AetherRunner
     public static (Process Process, int TargetSocksPort) Start(
         ProcessSupervisor supervisor,
         Q99Settings cfg,
-        Action<string> log)
+        Action<string> log,
+        PsiphonMode? psiphonModeOverride = null,
+        TorBridgeMode? torBridgeOverride = null,
+        bool? torRelaysOverride = null)
     {
         string exePath = Path.Combine(AppPaths.CoresDir, "aether.exe");
         string configFile = Path.Combine(AppPaths.AetherDir, "aether.toml");
@@ -176,12 +179,13 @@ public static class AetherRunner
         if (cfg.Mode is CoreMode.PsiphonOnly or CoreMode.ChainedPsiphonFirst or CoreMode.ChainedAetherFirst)
         {
             AddOpt(args, "--psiphon-region", cfg.PsiphonRegion);
-            if (cfg.PsiphonTransportMode == PsiphonMode.Cdn)
+            var effectivePsiphonMode = psiphonModeOverride ?? cfg.PsiphonTransportMode;
+            if (effectivePsiphonMode == PsiphonMode.Cdn)
             {
                 args.Add("--psiphon-mode");
                 args.Add("cdn");
             }
-            else if (cfg.PsiphonTransportMode == PsiphonMode.Direct)
+            else if (effectivePsiphonMode == PsiphonMode.Direct)
             {
                 args.Add("--psiphon-mode");
                 args.Add("direct");
@@ -193,13 +197,23 @@ public static class AetherRunner
             args.Add("--tor-dir");
             args.Add(torDir);
 
+            // گزارش مرحله‌به‌مرحله بوست‌استرپ و سوئیچ سریع‌تر از حالت مستقیم به پل‌ها (۲۰ ثانیه به‌جای ۷۵ ثانیه)
+            env["AETHER_TOR_LOG"] = "info";
+            env["AETHER_TOR_DIRECT_SECS"] = "20";
+            env["AETHER_TOR_STALL_SECS"] = "45";
+
             if (!string.IsNullOrWhiteSpace(cfg.TorCountry))
                 env["AETHER_TOR_COUNTRY"] = cfg.TorCountry.Trim();
 
-            if (cfg.TorBridgesMode == TorBridgeMode.ForceBridges)
+            var effectiveBridges = torBridgeOverride ?? cfg.TorBridgesMode;
+            if (effectiveBridges == TorBridgeMode.ForceBridges)
                 args.Add("--tor-bridges");
-            else if (cfg.TorBridgesMode == TorBridgeMode.NoBridges)
+            else if (effectiveBridges == TorBridgeMode.NoBridges)
                 args.Add("--no-tor-bridges");
+
+            bool useRelays = torRelaysOverride ?? cfg.TorUseRelays;
+            if (useRelays)
+                args.Add("--tor-relays");
 
             if (!string.IsNullOrWhiteSpace(cfg.TorCustomBridges))
             {
