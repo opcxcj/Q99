@@ -15,6 +15,7 @@ public partial class HomeView : UserControl
     private readonly Action _openSettingsLogs;
     private CancellationTokenSource? _connectCts;
     private int _currentPercent;
+    private bool _wasReconnecting;
 
     public HomeView(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats, Action openSettingsLogs)
     {
@@ -26,6 +27,7 @@ public partial class HomeView : UserControl
 
         _orchestrator.StateChanged += OnStateChanged;
         _orchestrator.ProgressChanged += OnProgressChanged;
+        _orchestrator.ConnectionLost += OnConnectionLost;
         _stats.StatsUpdated += OnStatsUpdated;
         _stats.ExitAddressUpdated += OnExitAddressUpdated;
 
@@ -38,10 +40,49 @@ public partial class HomeView : UserControl
 
     public void ToggleConnectionFromTray() => BtnConnect_Click(this, new RoutedEventArgs());
 
+    public void Cleanup()
+    {
+        try { _connectCts?.Cancel(); } catch { }
+        DisposeConnectCts();
+    }
+
     private void OnStateChanged(ConnectionState state)
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-        Dispatcher.BeginInvoke(() => ApplyState(state));
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (state == ConnectionState.Reconnecting)
+            {
+                _wasReconnecting = true;
+                _stats.Stop();
+            }
+            else if (state == ConnectionState.Connected && _wasReconnecting)
+            {
+                _wasReconnecting = false;
+                TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
+                _stats.Start(_orchestrator.ActiveTunInterfaceName);
+            }
+            else if (state == ConnectionState.Disconnected)
+            {
+                _wasReconnecting = false;
+                _stats.Stop();
+            }
+
+            ApplyState(state);
+        });
+    }
+
+    private void OnConnectionLost(string message)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            TxtErrorMessage.Text = message;
+            ErrorBanner.Visibility = Visibility.Visible;
+            TxtStage.Text = "Connection lost";
+            UpdateProgressArc(0);
+            PrgConnect.Value = 0;
+        });
     }
 
     private void OnProgressChanged(ConnectionProgress progress)
@@ -171,6 +212,19 @@ public partial class HomeView : UserControl
                 sub.Foreground = (Brush)res["TextSecondaryBrush"];
                 ProgressArc.Stroke = (Brush)res["WarningBrush"];
                 PrgConnect.Foreground = (Brush)res["WarningBrush"];
+                ExitIpBadge.Visibility = Visibility.Collapsed;
+                UpdateProgressArc(_currentPercent);
+                break;
+
+            case ConnectionState.Reconnecting:
+                circle.Background = (Brush)res["ReconnectingSoftBrush"];
+                circle.BorderBrush = (Brush)res["ReconnectingBrush"];
+                label.Text = "RETRY";
+                label.Foreground = (Brush)res["ReconnectingBrush"];
+                sub.Text = "Reconnecting...";
+                sub.Foreground = (Brush)res["TextSecondaryBrush"];
+                ProgressArc.Stroke = (Brush)res["ReconnectingBrush"];
+                PrgConnect.Foreground = (Brush)res["ReconnectingBrush"];
                 ExitIpBadge.Visibility = Visibility.Collapsed;
                 UpdateProgressArc(_currentPercent);
                 break;
