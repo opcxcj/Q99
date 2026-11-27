@@ -1,6 +1,6 @@
 #define MyAppName "Q99"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.2.0"
 #endif
 #define MyAppExeName "Q99.exe"
 #define PortableOut "..\dist\Q99-Portable-win-x64"
@@ -45,6 +45,7 @@ begin
   Exec('taskkill.exe', '/F /IM sing-box.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM aether.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM psiphon-tunnel-core.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM tor.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM lyrebird.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
