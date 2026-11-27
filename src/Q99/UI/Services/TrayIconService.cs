@@ -1,10 +1,11 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Q99.Models;
 
 namespace Q99.UI.Services;
@@ -34,8 +35,13 @@ public sealed class TrayIconService : IDisposable
     private readonly MenuItem _showHideItem;
     private readonly MenuItem _connectItem;
 
+    private readonly IntPtr _iconDisconnected;
+    private readonly IntPtr _iconConnecting;
+    private readonly IntPtr _iconConnected;
+    private readonly IntPtr _iconReconnecting;
+
     private IntPtr _hwnd;
-    private IntPtr _hIcon;
+    private IntPtr _currentIcon;
     private HwndSource? _hwndSource;
     private uint _wmTaskbarCreated;
     private bool _added;
@@ -70,7 +76,14 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.Add(new Separator());
         _menu.Items.Add(exitItem);
 
-        _hIcon = LoadTrayIconHandle();
+        // ۴ آیکون مجزا برای ۴ وضعیت:
+        // Disconnected = کمرنگ | Connecting = قهوه‌ای | Connected = پررنگ آبی | Reconnecting = بنفش
+        _iconDisconnected = RenderTrayStateIcon("#1E293B", "#334155", "#64748B", 0.62);
+        _iconConnecting   = RenderTrayStateIcon("#451A03", "#78350F", "#D97706", 1.0);
+        _iconConnected    = RenderTrayStateIcon("#0F172A", "#1E3A8A", "#38BDF8", 1.0);
+        _iconReconnecting = RenderTrayStateIcon("#2E1065", "#581C87", "#C084FC", 1.0);
+        _currentIcon = _iconDisconnected;
+
         _wmTaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
 
         var helper = new WindowInteropHelper(_window);
@@ -93,12 +106,26 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
 
-        string statusLabel = state switch
+        string statusLabel;
+        switch (state)
         {
-            ConnectionState.Connected => "Connected",
-            ConnectionState.Connecting => "Connecting...",
-            _ => "Disconnected"
-        };
+            case ConnectionState.Connected:
+                statusLabel = "Connected";
+                _currentIcon = _iconConnected;
+                break;
+            case ConnectionState.Connecting:
+                statusLabel = "Connecting...";
+                _currentIcon = _iconConnecting;
+                break;
+            case ConnectionState.Reconnecting:
+                statusLabel = "Reconnecting...";
+                _currentIcon = _iconReconnecting;
+                break;
+            default:
+                statusLabel = "Disconnected";
+                _currentIcon = _iconDisconnected;
+                break;
+        }
 
         _statusItem.Header = $"{statusLabel} · {profileTitle}";
         _connectItem.Header = state == ConnectionState.Disconnected ? "Connect" : "Disconnect";
@@ -152,9 +179,9 @@ public sealed class TrayIconService : IDisposable
             cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
             hWnd = _hwnd,
             uID = TrayIconId,
-            uFlags = NIF_MESSAGE | NIF_TIP | (_hIcon != IntPtr.Zero ? NIF_ICON : 0u),
+            uFlags = NIF_MESSAGE | NIF_TIP | (_currentIcon != IntPtr.Zero ? NIF_ICON : 0u),
             uCallbackMessage = WM_TRAYICON,
-            hIcon = _hIcon,
+            hIcon = _currentIcon,
             szTip = tip,
             szInfo = "",
             szInfoTitle = ""
@@ -164,71 +191,52 @@ public sealed class TrayIconService : IDisposable
             _added = true;
     }
 
-    private static IntPtr LoadTrayIconHandle()
+    private static IntPtr RenderTrayStateIcon(string bgStartHex, string bgEndHex, string qHex, double opacity)
     {
-        // 1) تلاش برای خواندن q99.ico از منابع WPF (مطمئن‌ترین روش در Portable و Lite)
-        try
+        const int size = 32;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
         {
-            var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/q99.ico"));
-            if (streamInfo?.Stream != null)
+            dc.PushOpacity(opacity);
+
+            var bgBrush = new LinearGradientBrush(
+                (Color)ColorConverter.ConvertFromString(bgStartHex),
+                (Color)ColorConverter.ConvertFromString(bgEndHex),
+                45);
+            bgBrush.Freeze();
+
+            dc.DrawRoundedRectangle(bgBrush, null, new Rect(2, 2, size - 4, size - 4), 7, 7);
+
+            var qBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(qHex));
+            qBrush.Freeze();
+            var pen = new Pen(qBrush, 3.6)
             {
-                using var ms = new MemoryStream();
-                streamInfo.Stream.CopyTo(ms);
-                byte[] ico = ms.ToArray();
-                IntPtr hIcon = CreateHIconFromIcoBytes(ico, 32);
-                if (hIcon != IntPtr.Zero)
-                    return hIcon;
-            }
-        }
-        catch { }
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            pen.Freeze();
 
-        // 2) Fallback از آیکون خود فایل اجرایی
-        try
-        {
-            string? exe = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exe))
-            {
-                var sb = new StringBuilder(exe, 260);
-                ushort idx = 0;
-                return ExtractAssociatedIconW(IntPtr.Zero, sb, ref idx);
-            }
-        }
-        catch { }
+            dc.DrawEllipse(null, pen, new Point(15.2, 15.2), 7.2, 7.2);
+            dc.DrawLine(pen, new Point(18.0, 18.0), new Point(24.2, 24.2));
 
-        return IntPtr.Zero;
-    }
-
-    private static IntPtr CreateHIconFromIcoBytes(byte[] ico, int targetSize)
-    {
-        if (ico.Length < 22) return IntPtr.Zero;
-        ushort count = BitConverter.ToUInt16(ico, 4);
-        if (count == 0 || ico.Length < 6 + count * 16) return IntPtr.Zero;
-
-        int bestIdx = 0;
-        int bestDiff = int.MaxValue;
-        for (int i = 0; i < count; i++)
-        {
-            int off = 6 + i * 16;
-            int w = ico[off] == 0 ? 256 : ico[off];
-            int diff = Math.Abs(w - targetSize);
-            if (diff < bestDiff)
-            {
-                bestDiff = diff;
-                bestIdx = i;
-            }
+            dc.Pop();
         }
 
-        int entryOff = 6 + bestIdx * 16;
-        int size = BitConverter.ToInt32(ico, entryOff + 8);
-        int imgOffset = BitConverter.ToInt32(ico, entryOff + 12);
-        if (size <= 0 || imgOffset < 0 || imgOffset + size > ico.Length)
-            return IntPtr.Zero;
+        var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
 
-        IntPtr buf = Marshal.AllocHGlobal(size);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rtb));
+
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        byte[] pngBytes = ms.ToArray();
+
+        IntPtr buf = Marshal.AllocHGlobal(pngBytes.Length);
         try
         {
-            Marshal.Copy(ico, imgOffset, buf, size);
-            return CreateIconFromResourceEx(buf, (uint)size, true, 0x00030000, targetSize, targetSize, 0);
+            Marshal.Copy(pngBytes, 0, buf, pngBytes.Length);
+            return CreateIconFromResourceEx(buf, (uint)pngBytes.Length, true, 0x00030000, size, size, 0);
         }
         finally
         {
@@ -259,11 +267,17 @@ public sealed class TrayIconService : IDisposable
             _added = false;
         }
 
-        if (_hIcon != IntPtr.Zero)
-        {
-            DestroyIcon(_hIcon);
-            _hIcon = IntPtr.Zero;
-        }
+        DestroyIconSafe(_iconDisconnected);
+        DestroyIconSafe(_iconConnecting);
+        DestroyIconSafe(_iconConnected);
+        DestroyIconSafe(_iconReconnecting);
+        _currentIcon = IntPtr.Zero;
+    }
+
+    private static void DestroyIconSafe(IntPtr hIcon)
+    {
+        if (hIcon != IntPtr.Zero)
+            DestroyIcon(hIcon);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -291,9 +305,6 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpData);
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr ExtractAssociatedIconW(IntPtr hInst, StringBuilder lpIconPath, ref ushort lpiIcon);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint RegisterWindowMessageW(string lpString);
