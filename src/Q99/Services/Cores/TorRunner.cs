@@ -1,0 +1,214 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using Q99.Models;
+using Q99.Services.Config;
+using Q99.Services.Security;
+
+namespace Q99.Services.Cores;
+
+public static class TorRunner
+{
+    public static string TorExePath => Path.Combine(AppPaths.TorBundleDir, "tor", "tor.exe");
+    public static string PluggableTransportsDir => Path.Combine(AppPaths.TorBundleDir, "tor", "pluggable_transports");
+    public static string PtConfigPath => Path.Combine(PluggableTransportsDir, "pt_config.json");
+    public static string GeoIpPath => Path.Combine(AppPaths.TorBundleDir, "data", "geoip");
+    public static string GeoIp6Path => Path.Combine(AppPaths.TorBundleDir, "data", "geoip6");
+
+    public static (Process Process, int TorSocksPort) Start(
+        ProcessSupervisor supervisor,
+        Q99Settings cfg,
+        int? upstreamSocksPort,
+        Action<string> log)
+    {
+        if (!File.Exists(TorExePath))
+            throw new FileNotFoundException("Official Tor core missing in bin-cores/tor-bundle/tor/tor.exe", TorExePath);
+
+        int torPort = Q99Settings.SanitizePort(cfg.TorSocksPort, 9050);
+        string torrcPath = Path.Combine(AppPaths.RuntimeDir, "torrc");
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"SocksPort 127.0.0.1:{torPort}");
+        sb.AppendLine($"DataDirectory {ToTorPath(AppPaths.TorDataDir)}");
+        sb.AppendLine("Log notice stdout");
+
+        if (File.Exists(GeoIpPath))
+            sb.AppendLine($"GeoIPFile {ToTorPath(GeoIpPath)}");
+        if (File.Exists(GeoIp6Path))
+            sb.AppendLine($"GeoIPv6File {ToTorPath(GeoIp6Path)}");
+
+        if (upstreamSocksPort.HasValue)
+            sb.AppendLine($"Socks5Proxy 127.0.0.1:{upstreamSocksPort.Value}");
+
+        if (!string.IsNullOrWhiteSpace(cfg.TorExitCountry))
+        {
+            string cc = new string(cfg.TorExitCountry.Trim().Where(char.IsLetter).Take(2).ToArray()).ToLowerInvariant();
+            if (cc.Length == 2)
+            {
+                sb.AppendLine($"ExitNodes {{{cc}}}");
+                sb.AppendLine("StrictNodes 1");
+            }
+        }
+
+        AppendBridgeConfig(sb, cfg, log);
+
+        File.WriteAllText(torrcPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        log("Starting official Tor core...");
+        var proc = supervisor.StartManaged(
+            TorExePath,
+            new[] { "-f", torrcPath },
+            Path.GetDirectoryName(TorExePath)!,
+            log);
+
+        return (proc, torPort);
+    }
+
+    private static void AppendBridgeConfig(StringBuilder sb, Q99Settings cfg, Action<string> log)
+    {
+        if (cfg.TorBridgeMode == TorBridgeType.Direct)
+            return;
+
+        var bridgeLines = new List<string>();
+        if (cfg.TorBridgeMode == TorBridgeType.BuiltInSnowflake)
+        {
+            bridgeLines.AddRange(ReadBuiltInBridges("snowflake"));
+            if (bridgeLines.Count == 0)
+                throw new InvalidOperationException("No built-in Snowflake bridges found in pt_config.json.");
+        }
+        else if (cfg.TorBridgeMode == TorBridgeType.BuiltInObfs4)
+        {
+            bridgeLines.AddRange(ReadBuiltInBridges("obfs4"));
+            if (bridgeLines.Count == 0)
+                throw new InvalidOperationException("No built-in obfs4 bridges found in pt_config.json.");
+        }
+        else if (cfg.TorBridgeMode == TorBridgeType.Custom)
+        {
+            var rawLines = (cfg.TorCustomBridges ?? "")
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            foreach (var raw in rawLines)
+            {
+                if (raw.StartsWith('#')) continue;
+                string line = raw.StartsWith("Bridge ", StringComparison.OrdinalIgnoreCase)
+                    ? raw[7..].Trim()
+                    : raw;
+                if (!string.IsNullOrWhiteSpace(line))
+                    bridgeLines.Add(line);
+            }
+
+            if (bridgeLines.Count == 0)
+                throw new InvalidOperationException("Custom Tor bridge mode selected, but no bridge lines were provided.");
+        }
+
+        var ptLines = BuildClientTransportLines(log);
+        if (ptLines.Count == 0)
+            throw new FileNotFoundException("No Tor pluggable transport binaries (lyrebird.exe) found in tor-bundle/tor/pluggable_transports/.");
+
+        sb.AppendLine("UseBridges 1");
+        foreach (var pt in ptLines)
+            sb.AppendLine(pt);
+
+        foreach (var bridge in bridgeLines)
+            sb.AppendLine($"Bridge {bridge}");
+
+        log($"Tor configured with {bridgeLines.Count} bridge(s) ({cfg.TorBridgeMode}).");
+    }
+
+    private static List<string> ReadBuiltInBridges(string transportName)
+    {
+        var result = new List<string>();
+        if (!File.Exists(PtConfigPath)) return result;
+
+        try
+        {
+            string json = File.ReadAllText(PtConfigPath);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("bridges", out var bridgesObj) ||
+                bridgesObj.ValueKind != JsonValueKind.Object)
+                return result;
+
+            if (bridgesObj.TryGetProperty(transportName, out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    string? raw = item.GetString()?.Trim();
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    string cleaned = raw.StartsWith("Bridge ", StringComparison.OrdinalIgnoreCase)
+                        ? raw[7..].Trim()
+                        : raw;
+                    result.Add(cleaned);
+                }
+            }
+        }
+        catch { }
+
+        return result;
+    }
+
+    private static List<string> BuildClientTransportLines(Action<string> log)
+    {
+        var lines = new List<string>();
+        string ptDirSlash = ToTorPath(PluggableTransportsDir);
+        if (!ptDirSlash.EndsWith('/')) ptDirSlash += "/";
+
+        // 1) خواندن خطوط رسمی از pt_config.json اگر موجود باشد
+        if (File.Exists(PtConfigPath))
+        {
+            try
+            {
+                string json = File.ReadAllText(PtConfigPath);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("pluggableTransports", out var pts) &&
+                    pts.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in pts.EnumerateObject())
+                    {
+                        string? raw = prop.Value.GetString();
+                        if (string.IsNullOrWhiteSpace(raw)) continue;
+
+                        string resolved = raw
+                            .Replace("${pt_path}", ptDirSlash, StringComparison.Ordinal)
+                            .Replace("${pt_extension}", ".exe", StringComparison.Ordinal);
+
+                        lines.Add(resolved);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log($"Warning: failed reading pt_config.json ({ex.Message}); using direct PT fallback.");
+            }
+        }
+
+        if (lines.Count > 0)
+            return lines;
+
+        // 2) Fallback استاندارد برای باندل ویندوز
+        string lyrebird = Path.Combine(PluggableTransportsDir, "lyrebird.exe");
+        string snowflake = Path.Combine(PluggableTransportsDir, "snowflake-client.exe");
+        string conjure = Path.Combine(PluggableTransportsDir, "conjure-client.exe");
+
+        if (File.Exists(lyrebird))
+        {
+            string lPath = ToTorPath(lyrebird);
+            lines.Add($"ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,webtunnel exec {lPath}");
+            lines.Add(File.Exists(snowflake)
+                ? $"ClientTransportPlugin snowflake exec {ToTorPath(snowflake)}"
+                : $"ClientTransportPlugin snowflake exec {lPath}");
+        }
+        else if (File.Exists(snowflake))
+        {
+            lines.Add($"ClientTransportPlugin snowflake exec {ToTorPath(snowflake)}");
+        }
+
+        if (File.Exists(conjure))
+            lines.Add($"ClientTransportPlugin conjure exec {ToTorPath(conjure)} -registerURL https://registration.refraction.network/api");
+
+        return lines;
+    }
+
+    private static string ToTorPath(string windowsPath) =>
+        windowsPath.Replace('\\', '/');
+}
