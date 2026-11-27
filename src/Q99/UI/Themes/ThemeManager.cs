@@ -1,11 +1,12 @@
 using System.Windows;
 using System.Windows.Media;
+using Q99.Models;
 
 namespace Q99.UI.Themes;
 
 public static class ThemeManager
 {
-    public static void ApplyTheme(bool dark)
+    public static void ApplyTheme(bool dark, AppColorTheme colorTheme = AppColorTheme.OceanBlue)
     {
         var res = Application.Current.Resources;
 
@@ -16,17 +17,28 @@ public static class ThemeManager
         Set(res, "TextPrimaryBrush", dark ? "#F8FAFC" : "#0F172A");
         Set(res, "TextSecondaryBrush", dark ? "#94A3B8" : "#64748B");
 
-        Set(res, "AccentBrush", dark ? "#38BDF8" : "#2563EB");
-        Set(res, "AccentHoverBrush", dark ? "#0EA5E9" : "#1D4ED8");
-        Set(res, "AccentSoftBrush", dark ? "#172E4D" : "#EFF6FF");
+        var (accentLight, accentDark, hoverLight, hoverDark, softLight, softDark, lightConnected) = colorTheme switch
+        {
+            AppColorTheme.Emerald => ("#059669", "#34D399", "#047857", "#10B981", "#ECFDF5", "#0D2E29", "#10B981"),
+            AppColorTheme.Violet  => ("#7C3AED", "#A78BFA", "#6D28D9", "#8B5CF6", "#F5F3FF", "#231942", "#8B5CF6"),
+            AppColorTheme.Amber   => ("#D97706", "#FBBF24", "#B45309", "#F59E0B", "#FFFBEB", "#2D210B", "#F59E0B"),
+            AppColorTheme.Crimson => ("#E11D48", "#FB7185", "#BE123C", "#F43F5E", "#FFF1F2", "#34131E", "#F43F5E"),
+            _                     => ("#2563EB", "#38BDF8", "#1D4ED8", "#0EA5E9", "#EFF6FF", "#172E4D", "#38BDF8")
+        };
+
+        Set(res, "AccentBrush", dark ? accentDark : accentLight);
+        Set(res, "AccentHoverBrush", dark ? hoverDark : hoverLight);
+        Set(res, "AccentSoftBrush", dark ? softDark : softLight);
 
         // حالت Connected:
-        // لایت‌مود = دکمه و پراگرس آبی (#38BDF8) با متن سفید
-        // دارک‌مود = دکمه و پراگرس سفید (#FFFFFF) با متن تیره
-        Set(res, "ConnectedProgressBrush", dark ? "#FFFFFF" : "#38BDF8");
-        Set(res, "ConnectedButtonBgBrush", dark ? "#FFFFFF" : "#38BDF8");
+        // در لایت مود هم‌رنگ تم انتخابی (پیش‌فرض آبی #38BDF8) | در دارک مود سفید (#FFFFFF)
+        Set(res, "ConnectedProgressBrush", dark ? "#FFFFFF" : lightConnected);
+        Set(res, "ConnectedButtonBgBrush", dark ? "#FFFFFF" : lightConnected);
         Set(res, "ConnectedButtonFgBrush", dark ? "#0B1120" : "#FFFFFF");
-        Set(res, "ConnectedButtonSubFgBrush", dark ? "#334155" : "#E0F2FE");
+        Set(res, "ConnectedButtonSubFgBrush", dark ? "#334155" : "#F8FAFC");
+
+        Set(res, "ReconnectingBrush", dark ? "#C084FC" : "#9333EA");
+        Set(res, "ReconnectingSoftBrush", dark ? "#2E1065" : "#F3E8FF");
 
         Set(res, "SuccessBrush", dark ? "#34D399" : "#059669");
         Set(res, "SuccessSoftBrush", dark ? "#0D2E29" : "#ECFDF5");
