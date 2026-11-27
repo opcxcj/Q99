@@ -17,6 +17,10 @@ public static class AetherRunner
         string configFile = Path.Combine(AppPaths.AetherDir, "aether.toml");
         string torDir = Path.Combine(AppPaths.AetherDir, "tor");
 
+        int aetherPort = Q99Settings.SanitizePort(cfg.AetherSocksPort, 1819);
+        int torPort = Q99Settings.SanitizePort(cfg.AetherTorSocksPort, 1820);
+        int psiphonPort = Q99Settings.SanitizePort(cfg.PsiphonSocksPort, 10808);
+
         var args = new List<string>
         {
             "--config", configFile
@@ -214,56 +218,56 @@ public static class AetherRunner
         {
             case CoreMode.AetherOnly:
                 args.Add("--bind");
-                args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
-                finalSocksPort = cfg.AetherSocksPort;
+                args.Add($"127.0.0.1:{aetherPort}");
+                finalSocksPort = aetherPort;
                 break;
 
             case CoreMode.PsiphonOnly:
                 args.Add("--psiphon-only");
                 args.Add("--psiphon-bind");
-                args.Add($"127.0.0.1:{cfg.PsiphonSocksPort}");
-                finalSocksPort = cfg.PsiphonSocksPort;
+                args.Add($"127.0.0.1:{psiphonPort}");
+                finalSocksPort = psiphonPort;
                 break;
 
             case CoreMode.ChainedPsiphonFirst:
                 args.Add("--psiphon-reverse");
                 args.Add("--psiphon-bind");
-                args.Add($"127.0.0.1:{cfg.PsiphonSocksPort}");
+                args.Add($"127.0.0.1:{psiphonPort}");
                 args.Add("--bind");
-                args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
-                finalSocksPort = cfg.AetherSocksPort;
+                args.Add($"127.0.0.1:{aetherPort}");
+                finalSocksPort = aetherPort;
                 break;
 
             case CoreMode.ChainedAetherFirst:
                 args.Add("--psiphon");
                 args.Add("--bind");
-                args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
+                args.Add($"127.0.0.1:{aetherPort}");
                 args.Add("--psiphon-bind");
-                args.Add($"127.0.0.1:{cfg.PsiphonSocksPort}");
-                finalSocksPort = cfg.PsiphonSocksPort;
+                args.Add($"127.0.0.1:{psiphonPort}");
+                finalSocksPort = psiphonPort;
                 break;
 
             case CoreMode.TorViaAether:
                 args.Add("--tor-bind");
-                args.Add($"127.0.0.1:{cfg.AetherTorSocksPort}");
+                args.Add($"127.0.0.1:{torPort}");
                 if (cfg.TorStyle == TorRoutingStyle.TorOnly)
                 {
                     args.Add("--tor-only");
-                    finalSocksPort = cfg.AetherTorSocksPort;
+                    finalSocksPort = torPort;
                 }
                 else if (cfg.TorStyle == TorRoutingStyle.WarpThenTor)
                 {
                     args.Add("--tor");
                     args.Add("--bind");
-                    args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
-                    finalSocksPort = cfg.AetherTorSocksPort;
+                    args.Add($"127.0.0.1:{aetherPort}");
+                    finalSocksPort = torPort;
                 }
                 else
                 {
                     args.Add("--tor-reverse");
                     args.Add("--bind");
-                    args.Add($"127.0.0.1:{cfg.AetherSocksPort}");
-                    finalSocksPort = cfg.AetherSocksPort;
+                    args.Add($"127.0.0.1:{aetherPort}");
+                    finalSocksPort = aetherPort;
                 }
                 break;
 
