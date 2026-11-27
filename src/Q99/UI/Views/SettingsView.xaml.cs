@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Q99.Models;
 using Q99.Services.Config;
@@ -84,6 +85,7 @@ public partial class SettingsView : UserControl
     private readonly Q99Settings _settings;
     private readonly TunnelOrchestrator _orchestrator;
     private readonly Action _onChanged;
+    private readonly Action _onThemeChanged;
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _saveDebounceTimer;
 
@@ -91,12 +93,17 @@ public partial class SettingsView : UserControl
     private bool _logsDirty = true;
     private bool _settingsDirty;
 
-    public SettingsView(Q99Settings settings, TunnelOrchestrator orchestrator, Action onChanged)
+    public SettingsView(
+        Q99Settings settings,
+        TunnelOrchestrator orchestrator,
+        Action onChanged,
+        Action onThemeChanged)
     {
         InitializeComponent();
         _settings = settings;
         _orchestrator = orchestrator;
         _onChanged = onChanged;
+        _onThemeChanged = onThemeChanged;
 
         CmbPsiphonRegion.ItemsSource = PsiphonCountries;
         CmbTorCountry.ItemsSource = TorCountries;
@@ -119,6 +126,8 @@ public partial class SettingsView : UserControl
         _saveDebounceTimer.Tick += (_, _) => FlushSave();
 
         _orchestrator.LogsUpdated += OnLogsUpdated;
+        _orchestrator.StateChanged += OnStateChanged;
+
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible && _logsDirty)
@@ -126,15 +135,44 @@ public partial class SettingsView : UserControl
             else if (!IsVisible)
                 FlushSave();
         };
-        Unloaded += (_, _) => FlushSave();
+
+        Unloaded += (_, _) =>
+        {
+            _logTimer.Stop();
+            FlushSave();
+        };
 
         LoadFromSettings();
+        UpdateSettingsLockState(_orchestrator.State);
+    }
+
+    public void SyncThemeSelection()
+    {
+        _loading = true;
+        ChkDarkMode.IsChecked = _settings.IsDarkMode;
+        HighlightSelectedColorButton();
+        _loading = false;
     }
 
     public void ScrollToLogs()
     {
         RefreshLogs();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => SettingsScroll.ScrollToEnd());
+    }
+
+    private void OnStateChanged(ConnectionState state)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(() => UpdateSettingsLockState(state));
+    }
+
+    private void UpdateSettingsLockState(ConnectionState state)
+    {
+        bool unlocked = state == ConnectionState.Disconnected;
+        CoreSettingsGroup.IsEnabled = unlocked;
+        CoreSettingsGroup.Opacity = unlocked ? 1.0 : 0.58;
+        BtnClearCache.IsEnabled = unlocked;
+        ConnectedLockBanner.Visibility = unlocked ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnLogsUpdated()
@@ -152,6 +190,9 @@ public partial class SettingsView : UserControl
     private void LoadFromSettings()
     {
         _loading = true;
+
+        ChkDarkMode.IsChecked = _settings.IsDarkMode;
+        HighlightSelectedColorButton();
 
         CmbCoreMode.SelectedIndex = Math.Clamp((int)_settings.Mode, 0, CmbCoreMode.Items.Count - 1);
         CmbAetherProto.SelectedIndex = Math.Clamp((int)_settings.AetherProto, 0, CmbAetherProto.Items.Count - 1);
@@ -230,6 +271,41 @@ public partial class SettingsView : UserControl
         ChkBlockIpv6.IsChecked = _settings.BlockIpv6Traffic;
 
         _loading = false;
+    }
+
+    private void OnThemeControlChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.IsDarkMode = ChkDarkMode.IsChecked == true;
+        _onThemeChanged();
+        HighlightSelectedColorButton();
+    }
+
+    private void BtnColorTheme_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<AppColorTheme>(tag, out var theme))
+        {
+            _settings.ColorTheme = theme;
+            _onThemeChanged();
+            HighlightSelectedColorButton();
+        }
+    }
+
+    private void HighlightSelectedColorButton()
+    {
+        var res = Application.Current.Resources;
+        var accent = (Brush)res["AccentBrush"];
+        var accentSoft = (Brush)res["AccentSoftBrush"];
+        var surfaceAlt = (Brush)res["SurfaceAltBrush"];
+        var border = (Brush)res["BorderBrush"];
+
+        Button[] buttons = { BtnThemeOcean, BtnThemeEmerald, BtnThemeViolet, BtnThemeAmber, BtnThemeCrimson };
+        foreach (var btn in buttons)
+        {
+            bool selected = string.Equals(btn.Tag?.ToString(), _settings.ColorTheme.ToString(), StringComparison.Ordinal);
+            btn.BorderBrush = selected ? accent : border;
+            btn.Background = selected ? accentSoft : surfaceAlt;
+        }
     }
 
     private void OnAnyChanged(object sender, RoutedEventArgs e)
