@@ -61,18 +61,33 @@ public partial class SettingsView : UserControl
         new("UA", "UA — Ukraine")
     };
 
-    private static readonly CountryOption[] TorCountries =
+    private static readonly CountryOption[] TorExitCountries =
     {
-        new("", "Auto (Default)"),
-        new("ir", "ir — Iran"),
-        new("cn", "cn — China"),
-        new("ru", "ru — Russia"),
-        new("tm", "tm — Turkmenistan"),
-        new("by", "by — Belarus"),
-        new("ae", "ae — UAE"),
-        new("eg", "eg — Egypt"),
-        new("tr", "tr — Turkey"),
-        new("vn", "vn — Vietnam")
+        new("", "Auto (Any)"),
+        new("DE", "DE — Germany"),
+        new("NL", "NL — Netherlands"),
+        new("CH", "CH — Switzerland"),
+        new("SE", "SE — Sweden"),
+        new("FI", "FI — Finland"),
+        new("NO", "NO — Norway"),
+        new("FR", "FR — France"),
+        new("GB", "GB — United Kingdom"),
+        new("US", "US — United States"),
+        new("CA", "CA — Canada"),
+        new("AT", "AT — Austria"),
+        new("LU", "LU — Luxembourg"),
+        new("IS", "IS — Iceland"),
+        new("PL", "PL — Poland"),
+        new("RO", "RO — Romania"),
+        new("CZ", "CZ — Czechia"),
+        new("BG", "BG — Bulgaria"),
+        new("ES", "ES — Spain"),
+        new("IT", "IT — Italy"),
+        new("JP", "JP — Japan"),
+        new("SG", "SG — Singapore"),
+        new("AU", "AU — Australia"),
+        new("MD", "MD — Moldova"),
+        new("UA", "UA — Ukraine")
     };
 
     private static readonly string[] ScanModes = { "turbo", "balanced", "thorough", "stealth", "ironclad" };
@@ -106,7 +121,7 @@ public partial class SettingsView : UserControl
         _onThemeChanged = onThemeChanged;
 
         CmbPsiphonRegion.ItemsSource = PsiphonCountries;
-        CmbTorCountry.ItemsSource = TorCountries;
+        CmbTorExitCountry.ItemsSource = TorExitCountries;
 
         _logTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -150,7 +165,8 @@ public partial class SettingsView : UserControl
     {
         _loading = true;
         ChkDarkMode.IsChecked = _settings.IsDarkMode;
-        HighlightSelectedColorButton();
+        UpdatePaletteVisibility();
+        HighlightSelectedColorButtons();
         _loading = false;
     }
 
@@ -192,7 +208,8 @@ public partial class SettingsView : UserControl
         _loading = true;
 
         ChkDarkMode.IsChecked = _settings.IsDarkMode;
-        HighlightSelectedColorButton();
+        UpdatePaletteVisibility();
+        HighlightSelectedColorButtons();
 
         CmbCoreMode.SelectedIndex = Math.Clamp((int)_settings.Mode, 0, CmbCoreMode.Items.Count - 1);
         CmbAetherProto.SelectedIndex = Math.Clamp((int)_settings.AetherProto, 0, CmbAetherProto.Items.Count - 1);
@@ -262,10 +279,9 @@ public partial class SettingsView : UserControl
 
         CmbPsiphonRegion.SelectedIndex = FindCountryIndex(PsiphonCountries, _settings.PsiphonRegion);
         CmbPsiphonMode.SelectedIndex = Math.Clamp((int)_settings.PsiphonTransportMode, 0, CmbPsiphonMode.Items.Count - 1);
-        CmbTorStyle.SelectedIndex = Math.Clamp((int)_settings.TorStyle, 0, CmbTorStyle.Items.Count - 1);
-        CmbTorBridgeMode.SelectedIndex = Math.Clamp((int)_settings.TorBridgesMode, 0, CmbTorBridgeMode.Items.Count - 1);
-        CmbTorCountry.SelectedIndex = FindCountryIndex(TorCountries, _settings.TorCountry);
-        ChkTorUseRelays.IsChecked = _settings.TorUseRelays;
+
+        CmbTorExitCountry.SelectedIndex = FindCountryIndex(TorExitCountries, _settings.TorExitCountry);
+        CmbTorBridge.SelectedIndex = Math.Clamp((int)_settings.TorBridgeMode, 0, CmbTorBridge.Items.Count - 1);
         TxtTorBridges.Text = _settings.TorCustomBridges;
 
         ChkDnsGuard.IsChecked = _settings.EnableDnsLeakGuard;
@@ -278,21 +294,38 @@ public partial class SettingsView : UserControl
     {
         if (_loading) return;
         _settings.IsDarkMode = ChkDarkMode.IsChecked == true;
+        UpdatePaletteVisibility();
         _onThemeChanged();
-        HighlightSelectedColorButton();
+        HighlightSelectedColorButtons();
     }
 
-    private void BtnColorTheme_Click(object sender, RoutedEventArgs e)
+    private void BtnLightColor_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<AppColorTheme>(tag, out var theme))
         {
             _settings.ColorTheme = theme;
             _onThemeChanged();
-            HighlightSelectedColorButton();
+            HighlightSelectedColorButtons();
         }
     }
 
-    private void HighlightSelectedColorButton()
+    private void BtnDarkColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<DarkAppColorTheme>(tag, out var theme))
+        {
+            _settings.DarkColorTheme = theme;
+            _onThemeChanged();
+            HighlightSelectedColorButtons();
+        }
+    }
+
+    private void UpdatePaletteVisibility()
+    {
+        LightPalettePanel.Visibility = _settings.IsDarkMode ? Visibility.Collapsed : Visibility.Visible;
+        DarkPalettePanel.Visibility = _settings.IsDarkMode ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void HighlightSelectedColorButtons()
     {
         var res = Application.Current.Resources;
         var accent = (Brush)res["AccentBrush"];
@@ -300,10 +333,18 @@ public partial class SettingsView : UserControl
         var surfaceAlt = (Brush)res["SurfaceAltBrush"];
         var border = (Brush)res["BorderBrush"];
 
-        Button[] buttons = { BtnThemeOcean, BtnThemeEmerald, BtnThemeViolet, BtnThemeAmber, BtnThemeCrimson };
-        foreach (var btn in buttons)
+        Button[] lightButtons = { BtnThemeOcean, BtnThemeEmerald, BtnThemeViolet, BtnThemeAmber, BtnThemeCrimson };
+        foreach (var btn in lightButtons)
         {
             bool selected = string.Equals(btn.Tag?.ToString(), _settings.ColorTheme.ToString(), StringComparison.Ordinal);
+            btn.BorderBrush = selected ? accent : border;
+            btn.Background = selected ? accentSoft : surfaceAlt;
+        }
+
+        Button[] darkButtons = { BtnDarkWhite, BtnDarkCyan, BtnDarkMint, BtnDarkViolet, BtnDarkGold, BtnDarkRose };
+        foreach (var btn in darkButtons)
+        {
+            bool selected = string.Equals(btn.Tag?.ToString(), _settings.DarkColorTheme.ToString(), StringComparison.Ordinal);
             btn.BorderBrush = selected ? accent : border;
             btn.Background = selected ? accentSoft : surfaceAlt;
         }
@@ -385,10 +426,9 @@ public partial class SettingsView : UserControl
 
         _settings.PsiphonRegion = (CmbPsiphonRegion.SelectedItem as CountryOption)?.Code ?? "";
         _settings.PsiphonTransportMode = (PsiphonMode)Math.Max(0, CmbPsiphonMode.SelectedIndex);
-        _settings.TorStyle = (TorRoutingStyle)Math.Max(0, CmbTorStyle.SelectedIndex);
-        _settings.TorBridgesMode = (TorBridgeMode)Math.Max(0, CmbTorBridgeMode.SelectedIndex);
-        _settings.TorCountry = (CmbTorCountry.SelectedItem as CountryOption)?.Code ?? "";
-        _settings.TorUseRelays = ChkTorUseRelays.IsChecked == true;
+
+        _settings.TorExitCountry = (CmbTorExitCountry.SelectedItem as CountryOption)?.Code ?? "";
+        _settings.TorBridgeMode = (TorBridgeType)Math.Max(0, CmbTorBridge.SelectedIndex);
         _settings.TorCustomBridges = TxtTorBridges.Text;
 
         _settings.EnableDnsLeakGuard = ChkDnsGuard.IsChecked == true;
