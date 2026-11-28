@@ -14,6 +14,7 @@ public partial class HomeView : UserControl
     private readonly StatsMonitor _stats;
     private readonly Action _openSettingsLogs;
     private CancellationTokenSource? _connectCts;
+    private DateTime? _connectedSinceUtc;
     private int _currentPercent;
     private bool _wasReconnecting;
 
@@ -56,15 +57,20 @@ public partial class HomeView : UserControl
                 _wasReconnecting = true;
                 _stats.Stop();
             }
-            else if (state == ConnectionState.Connected && _wasReconnecting)
+            else if (state == ConnectionState.Connected)
             {
-                _wasReconnecting = false;
-                TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
-                _stats.Start(_orchestrator.ActiveTunInterfaceName);
+                _connectedSinceUtc ??= DateTime.UtcNow;
+                if (_wasReconnecting)
+                {
+                    _wasReconnecting = false;
+                    TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
+                    _stats.Start(_orchestrator.ActiveTunInterfaceName);
+                }
             }
             else if (state == ConnectionState.Disconnected)
             {
                 _wasReconnecting = false;
+                _connectedSinceUtc = null;
                 _stats.Stop();
             }
 
@@ -77,6 +83,7 @@ public partial class HomeView : UserControl
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         Dispatcher.BeginInvoke(() =>
         {
+            _connectedSinceUtc = null;
             TxtErrorMessage.Text = message;
             ErrorBanner.Visibility = Visibility.Visible;
             TxtStage.Text = "Connection lost";
@@ -140,15 +147,18 @@ public partial class HomeView : UserControl
             try
             {
                 await _orchestrator.ConnectAsync(_settings, _connectCts.Token);
+                _connectedSinceUtc = DateTime.UtcNow;
                 TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
                 _stats.Start(_orchestrator.ActiveTunInterfaceName);
             }
             catch (OperationCanceledException)
             {
+                _connectedSinceUtc = null;
                 TxtStage.Text = "Connection cancelled.";
             }
             catch (Exception ex)
             {
+                _connectedSinceUtc = null;
                 TxtErrorMessage.Text = ex.Message;
                 ErrorBanner.Visibility = Visibility.Visible;
                 TxtStage.Text = "Failed to connect";
@@ -160,8 +170,9 @@ public partial class HomeView : UserControl
         {
             try { _connectCts?.Cancel(); } catch { }
             DisposeConnectCts();
+            _connectedSinceUtc = null;
             _stats.Stop();
-            _orchestrator.Disconnect();
+            await _orchestrator.DisconnectAsync();
         }
     }
 
@@ -195,6 +206,8 @@ public partial class HomeView : UserControl
                 ProgressArc.Stroke = (Brush)res["AccentBrush"];
                 PrgConnect.Foreground = (Brush)res["AccentBrush"];
                 TxtTunBadge.Text = $"TUN: {SingBoxConfigBuilder.TunInterfaceName}";
+                TxtDuration.Visibility = Visibility.Collapsed;
+                TxtDuration.Text = "00:00:00";
                 ExitIpBadge.Visibility = Visibility.Collapsed;
                 _currentPercent = 0;
                 PrgConnect.Value = 0;
@@ -212,6 +225,7 @@ public partial class HomeView : UserControl
                 sub.Foreground = (Brush)res["TextSecondaryBrush"];
                 ProgressArc.Stroke = (Brush)res["WarningBrush"];
                 PrgConnect.Foreground = (Brush)res["WarningBrush"];
+                TxtDuration.Visibility = Visibility.Collapsed;
                 ExitIpBadge.Visibility = Visibility.Collapsed;
                 UpdateProgressArc(_currentPercent);
                 break;
@@ -225,6 +239,7 @@ public partial class HomeView : UserControl
                 sub.Foreground = (Brush)res["TextSecondaryBrush"];
                 ProgressArc.Stroke = (Brush)res["ReconnectingBrush"];
                 PrgConnect.Foreground = (Brush)res["ReconnectingBrush"];
+                TxtDuration.Visibility = Visibility.Collapsed;
                 ExitIpBadge.Visibility = Visibility.Collapsed;
                 UpdateProgressArc(_currentPercent);
                 break;
@@ -242,8 +257,23 @@ public partial class HomeView : UserControl
                 PrgConnect.Value = 100;
                 UpdateProgressArc(100);
                 TxtStage.Text = "Verified & Protected";
+                TxtDuration.Visibility = Visibility.Visible;
+                UpdateDurationDisplay();
                 break;
         }
+    }
+
+    private void UpdateDurationDisplay()
+    {
+        if (!_connectedSinceUtc.HasValue)
+        {
+            TxtDuration.Text = "00:00:00";
+            return;
+        }
+
+        var elapsed = DateTime.UtcNow - _connectedSinceUtc.Value;
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        TxtDuration.Text = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
     private void UpdateProgressArc(double percent)
@@ -295,5 +325,7 @@ public partial class HomeView : UserControl
         TxtUpSpeed.Text = $"↑ {StatsMonitor.FormatSpeed(s.UploadBytesPerSec)}";
         TxtTotalData.Text = StatsMonitor.FormatBytes(s.TotalReceivedBytes + s.TotalSentBytes);
         TxtPing.Text = s.PingMs.HasValue ? $"{s.PingMs} ms" : "-- ms";
+        if (_orchestrator.State == ConnectionState.Connected)
+            UpdateDurationDisplay();
     }
 }
