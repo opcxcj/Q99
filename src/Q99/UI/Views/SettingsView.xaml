@@ -175,6 +175,7 @@
                             <ComboBoxItem Content="Chained (Aether → Psiphon)"/>
                             <ComboBoxItem Content="Tor (Official Core)"/>
                             <ComboBoxItem Content="Aether → Tor (WARP + Tor)"/>
+                            <ComboBoxItem Content="Tor → Psiphon (Exit: Psiphon)"/>
                         </ComboBox>
                     </StackPanel>
                 </Border>
@@ -570,10 +571,12 @@
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="Custom Tor Bridges (obfs4 / webtunnel / snowflake, one per line)" FontSize="11"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
-                        <TextBox x:Name="TxtTorBridges" TextChanged="OnAnyChanged" AcceptsReturn="True" Height="64"
-                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                        <StackPanel x:Name="PanelCustomBridges" Visibility="Collapsed">
+                            <TextBlock Text="Custom Tor Bridges (obfs4 / webtunnel / snowflake, one per line)" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <TextBox x:Name="TxtTorBridges" TextChanged="OnAnyChanged" AcceptsReturn="True" Height="64"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -592,24 +595,28 @@
                 </Border>
             </StackPanel>
 
-            <!-- DIAGNOSTICS (ALWAYS ENABLED EXCEPT CLEAR CACHE) -->
+            <!-- DIAGNOSTICS (ALWAYS ENABLED EXCEPT CACHE/TOR RESET) -->
             <TextBlock Text="DIAGNOSTICS &amp; LOGS" FontSize="10.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
 
             <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="12" Padding="14">
                 <StackPanel>
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="6"/>
-                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="Cores Folder" Click="BtnOpenCores_Click" Style="{StaticResource SecondaryButton}"/>
-                        <Button x:Name="BtnClearCache" Grid.Column="2" Content="Clear Cache" Click="BtnClearCache_Click" Style="{StaticResource SecondaryButton}"/>
-                        <Button Grid.Column="4" Content="Copy Logs" Click="BtnCopyLogs_Click" Style="{StaticResource PrimaryButton}"/>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="6"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Button Grid.Row="0" Grid.Column="0" Content="Cores Folder" Click="BtnOpenCores_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button x:Name="BtnClearCache" Grid.Row="0" Grid.Column="2" Content="Clear Aether Cache" Click="BtnClearCache_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button x:Name="BtnResetTor" Grid.Row="2" Grid.Column="0" Content="Reset Tor Cache" Click="BtnResetTor_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Grid.Row="2" Grid.Column="2" Content="Copy Logs" Click="BtnCopyLogs_Click" Style="{StaticResource PrimaryButton}"/>
                     </Grid>
                     <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="110" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"/>
