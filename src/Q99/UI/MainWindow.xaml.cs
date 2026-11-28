@@ -42,7 +42,8 @@ public partial class MainWindow : Window
             this,
             ToggleWindowVisibility,
             () => _homeView.ToggleConnectionFromTray(),
-            ExitApplication);
+            ExitApplication,
+            GetCurrentConnectedColor());
 
         _orchestrator.StateChanged += state =>
         {
@@ -55,6 +56,9 @@ public partial class MainWindow : Window
         UpdateThemePill();
         SelectTab(isHome: true);
     }
+
+    private static Color GetCurrentConnectedColor() =>
+        ((SolidColorBrush)Application.Current.Resources["ConnectedProgressBrush"]).Color;
 
     private void TryLoadWindowIcon()
     {
@@ -124,6 +128,7 @@ public partial class MainWindow : Window
         SettingsStore.Save(_settings);
         UpdateThemePill();
         _homeView.RefreshVisualState();
+        _tray.UpdateConnectedColor(GetCurrentConnectedColor());
         SelectTab(MainContent.Content == _homeView);
     }
 
