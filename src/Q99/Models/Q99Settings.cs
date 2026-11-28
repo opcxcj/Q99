@@ -5,7 +5,8 @@ public enum CoreMode
     AetherOnly,
     ChainedAetherFirst,
     TorOnly,
-    WarpThenTor
+    WarpThenTor,
+    TorThenPsiphon
 }
 
 public enum AetherProtocol
@@ -148,7 +149,7 @@ public sealed class Q99Settings
     public string AetherLogLevel { get; set; } = "info"; // error | warn | info | debug
     public bool AutoReprovision { get; set; } = true;
 
-    // Psiphon (via Aether)
+    // Psiphon (via Aether / Tor)
     public string PsiphonRegion { get; set; } = "";
     public PsiphonMode PsiphonTransportMode { get; set; } = PsiphonMode.Auto;
 
@@ -176,6 +177,9 @@ public sealed class Q99Settings
         CoreMode.WarpThenTor => string.IsNullOrWhiteSpace(TorExitCountry)
             ? "Aether → Tor"
             : $"Aether → Tor ({TorExitCountry.Trim().ToUpperInvariant()})",
+        CoreMode.TorThenPsiphon => string.IsNullOrWhiteSpace(PsiphonRegion)
+            ? "Tor → Psiphon"
+            : $"Tor → Psiphon ({PsiphonRegion.Trim().ToUpperInvariant()})",
         _ => "Q99"
     };
 
