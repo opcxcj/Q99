@@ -1,4 +1,5 @@
 using System.Windows;
+using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Cores;
 using Q99.Services.Telemetry;
@@ -41,7 +42,9 @@ public partial class App : Application
         ThemeManager.ApplyTheme(settings.IsDarkMode, settings.ColorTheme, settings.DarkColorTheme);
 
         Orchestrator = new TunnelOrchestrator();
-        Stats = new StatsMonitor(SingBoxConfigBuilder.TunInterfaceName);
+        Stats = new StatsMonitor(
+            SingBoxConfigBuilder.TunInterfaceName,
+            () => Orchestrator.State == ConnectionState.Connected);
 
         var mainWindow = new MainWindow(settings, Orchestrator, Stats);
         MainWindow = mainWindow;
