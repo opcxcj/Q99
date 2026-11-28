@@ -35,14 +35,15 @@ public sealed class TrayIconService : IDisposable
     private readonly MenuItem _showHideItem;
     private readonly MenuItem _connectItem;
 
+    private readonly HwndSource _trayHost;
     private readonly IntPtr _iconDisconnected;
     private readonly IntPtr _iconConnecting;
-    private readonly IntPtr _iconConnected;
     private readonly IntPtr _iconReconnecting;
+    private IntPtr _iconConnected;
 
-    private IntPtr _hwnd;
     private IntPtr _currentIcon;
-    private HwndSource? _hwndSource;
+    private ConnectionState _lastState = ConnectionState.Disconnected;
+    private string _lastProfile = "Q99";
     private uint _wmTaskbarCreated;
     private bool _added;
     private bool _disposed;
@@ -51,7 +52,8 @@ public sealed class TrayIconService : IDisposable
         Window window,
         Action toggleWindow,
         Action toggleConnect,
-        Action exitApp)
+        Action exitApp,
+        Color initialConnectedColor)
     {
         _window = window;
         _toggleWindow = toggleWindow;
@@ -76,35 +78,49 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.Add(new Separator());
         _menu.Items.Add(exitItem);
 
-        // ۴ آیکون مجزا برای ۴ وضعیت:
-        // Disconnected = کمرنگ | Connecting = قهوه‌ای | Connected = پررنگ آبی | Reconnecting = بنفش
+        // ۴ آیکون: Disconnected (کمرنگ)، Connecting (قهوه‌ای)، Reconnecting (بنفش)، Connected (هم‌رنگ تم فعال)
         _iconDisconnected = RenderTrayStateIcon("#1E293B", "#334155", "#64748B", 0.62);
         _iconConnecting   = RenderTrayStateIcon("#451A03", "#78350F", "#D97706", 1.0);
-        _iconConnected    = RenderTrayStateIcon("#0F172A", "#1E3A8A", "#38BDF8", 1.0);
         _iconReconnecting = RenderTrayStateIcon("#2E1065", "#581C87", "#C084FC", 1.0);
+        _iconConnected    = RenderConnectedIcon(initialConnectedColor);
         _currentIcon = _iconDisconnected;
 
         _wmTaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
 
-        var helper = new WindowInteropHelper(_window);
-        if (helper.Handle != IntPtr.Zero)
-            AttachHwnd(helper.Handle);
-        else
-            _window.SourceInitialized += (_, _) => AttachHwnd(new WindowInteropHelper(_window).Handle);
+        // پنجره مخفی مستقل برای دریافت پیام‌های Tray حتی وقتی MainWindow مخفی است
+        var hostParams = new HwndSourceParameters("Q99TrayHost")
+        {
+            Width = 0,
+            Height = 0,
+            WindowStyle = 0
+        };
+        _trayHost = new HwndSource(hostParams);
+        _trayHost.AddHook(WndProc);
+
+        AddOrUpdateTray("Q99 — Disconnected", isAdd: true);
     }
 
-    private void AttachHwnd(IntPtr hwnd)
+    public void UpdateConnectedColor(Color connectedColor)
     {
-        if (_disposed || hwnd == IntPtr.Zero || _hwnd != IntPtr.Zero) return;
-        _hwnd = hwnd;
-        _hwndSource = HwndSource.FromHwnd(_hwnd);
-        _hwndSource?.AddHook(WndProc);
-        AddOrUpdateTray("Q99 — Disconnected", isAdd: true);
+        if (_disposed) return;
+
+        IntPtr newIcon = RenderConnectedIcon(connectedColor);
+        IntPtr oldIcon = _iconConnected;
+        _iconConnected = newIcon;
+        DestroyIconSafe(oldIcon);
+
+        if (_lastState == ConnectionState.Connected)
+        {
+            _currentIcon = _iconConnected;
+            UpdateState(_lastState, _lastProfile);
+        }
     }
 
     public void UpdateState(ConnectionState state, string profileTitle)
     {
         if (_disposed) return;
+        _lastState = state;
+        _lastProfile = profileTitle;
 
         string statusLabel;
         switch (state)
@@ -144,7 +160,7 @@ public sealed class TrayIconService : IDisposable
 
         if (_wmTaskbarCreated != 0 && (uint)msg == _wmTaskbarCreated)
         {
-            AddOrUpdateTray("Q99", isAdd: true);
+            AddOrUpdateTray($"Q99 — {_lastState}", isAdd: true);
             return IntPtr.Zero;
         }
 
@@ -160,7 +176,7 @@ public sealed class TrayIconService : IDisposable
             else if (mouseMsg == WM_RBUTTONUP)
             {
                 _showHideItem.Header = _window.IsVisible ? "Hide Q99" : "Show Q99";
-                SetForegroundWindow(_hwnd);
+                SetForegroundWindow(_trayHost.Handle);
                 _menu.Placement = PlacementMode.MousePoint;
                 _menu.IsOpen = true;
                 handled = true;
@@ -172,12 +188,12 @@ public sealed class TrayIconService : IDisposable
 
     private void AddOrUpdateTray(string tip, bool isAdd)
     {
-        if (_hwnd == IntPtr.Zero) return;
+        if (_trayHost.Handle == IntPtr.Zero) return;
 
         var nid = new NOTIFYICONDATAW
         {
             cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
-            hWnd = _hwnd,
+            hWnd = _trayHost.Handle,
             uID = TrayIconId,
             uFlags = NIF_MESSAGE | NIF_TIP | (_currentIcon != IntPtr.Zero ? NIF_ICON : 0u),
             uCallbackMessage = WM_TRAYICON,
@@ -189,6 +205,12 @@ public sealed class TrayIconService : IDisposable
 
         if (Shell_NotifyIconW(isAdd ? NIM_ADD : NIM_MODIFY, ref nid))
             _added = true;
+    }
+
+    private static IntPtr RenderConnectedIcon(Color qColor)
+    {
+        string qHex = $"#{qColor.R:X2}{qColor.G:X2}{qColor.B:X2}";
+        return RenderTrayStateIcon("#0F172A", "#1E3A8A", qHex, 1.0);
     }
 
     private static IntPtr RenderTrayStateIcon(string bgStartHex, string bgEndHex, string qHex, double opacity)
@@ -249,15 +271,14 @@ public sealed class TrayIconService : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _hwndSource?.RemoveHook(WndProc);
-        _hwndSource = null;
+        _trayHost.RemoveHook(WndProc);
 
-        if (_added && _hwnd != IntPtr.Zero)
+        if (_added && _trayHost.Handle != IntPtr.Zero)
         {
             var nid = new NOTIFYICONDATAW
             {
                 cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
-                hWnd = _hwnd,
+                hWnd = _trayHost.Handle,
                 uID = TrayIconId,
                 szTip = "",
                 szInfo = "",
@@ -267,10 +288,13 @@ public sealed class TrayIconService : IDisposable
             _added = false;
         }
 
+        _trayHost.Dispose();
+
         DestroyIconSafe(_iconDisconnected);
         DestroyIconSafe(_iconConnecting);
         DestroyIconSafe(_iconConnected);
         DestroyIconSafe(_iconReconnecting);
+        _iconConnected = IntPtr.Zero;
         _currentIcon = IntPtr.Zero;
     }
 
