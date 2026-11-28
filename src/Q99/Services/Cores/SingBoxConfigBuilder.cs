@@ -13,7 +13,7 @@ public static class SingBoxConfigBuilder
         string ifaceName = string.IsNullOrWhiteSpace(tunInterfaceName) ? TunInterfaceName : tunInterfaceName;
 
         // آدرس ULA IPv6 همیشه روی TUN ست می‌شود تا در صورت فعال بودن BlockIpv6Traffic
-        // روت‌های IPv6 سیستم به داخل TUN هدایت شده و توسط قانون ip_version=6 -> reject مسدود شوند
+        // روت‌های IPv6 سیستم به داخل TUN هدایت شده و مسدود شوند
         var tunAddresses = new[] { "172.19.0.1/30", "fdfe:dcba:9876::1/126" };
 
         string candidateDns = string.IsNullOrWhiteSpace(cfg.TunnelDns)
@@ -41,12 +41,14 @@ public static class SingBoxConfigBuilder
                     "conjure-client.exe"
                 },
                 outbound = "direct-out"
-            },
-            new { ip_is_private = true, outbound = "direct-out" }
+            }
         };
 
+        // مسدودسازی IPv6 قبل از ip_is_private تا حتی IPv6 لوکال هم از تونل نشت نکند
         if (cfg.BlockIpv6Traffic)
             routeRules.Add(new { ip_version = 6, action = "reject" });
+
+        routeRules.Add(new { ip_is_private = true, outbound = "direct-out" });
 
         if (isTcpOnlyCore)
             routeRules.Add(new { network = "udp", action = "reject" });
