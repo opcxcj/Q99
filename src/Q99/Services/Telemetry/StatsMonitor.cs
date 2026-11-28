@@ -10,6 +10,7 @@ namespace Q99.Services.Telemetry;
 public sealed class StatsMonitor : IDisposable
 {
     private string _tunName;
+    private readonly Func<bool> _isTunnelConnected;
     private readonly HttpClient _http;
     private CancellationTokenSource? _cts;
 
@@ -26,9 +27,10 @@ public sealed class StatsMonitor : IDisposable
     public event Action<TrafficStats>? StatsUpdated;
     public event Action<string?>? ExitAddressUpdated;
 
-    public StatsMonitor(string tunInterfaceName)
+    public StatsMonitor(string tunInterfaceName, Func<bool>? isTunnelConnected = null)
     {
         _tunName = tunInterfaceName;
+        _isTunnelConnected = isTunnelConnected ?? (() => true);
         var handler = new SocketsHttpHandler
         {
             UseProxy = false,
@@ -109,7 +111,7 @@ public sealed class StatsMonitor : IDisposable
                             totalTx = Math.Max(0, tx - _baseTx);
                         }
 
-                        if (tick % 5 == 0 && Interlocked.CompareExchange(ref _pingInFlight, 1, 0) == 0)
+                        if (tick % 5 == 0 && _isTunnelConnected() && Interlocked.CompareExchange(ref _pingInFlight, 1, 0) == 0)
                             _ = UpdatePingAsync(ct);
                     }
                     catch
@@ -135,24 +137,28 @@ public sealed class StatsMonitor : IDisposable
                 catch (OperationCanceledException) { return; }
             }
 
+            if (!_isTunnelConnected() || ResolveTunInterface() == null)
+                continue;
+
             string? info = await TryFetchFromCloudflareTraceAsync(ct)
                         ?? await TryFetchFromIpWhoIsAsync(ct)
                         ?? await TryFetchFromIpifyAsync(ct);
 
             if (!string.IsNullOrEmpty(info))
             {
-                if (!ct.IsCancellationRequested)
+                if (!ct.IsCancellationRequested && _isTunnelConnected())
                     ExitAddressUpdated?.Invoke(info);
                 return;
             }
         }
 
-        if (!ct.IsCancellationRequested)
+        if (!ct.IsCancellationRequested && _isTunnelConnected())
             ExitAddressUpdated?.Invoke("IP unavailable");
     }
 
     private async Task<string?> TryFetchFromCloudflareTraceAsync(CancellationToken ct)
     {
+        if (!_isTunnelConnected()) return null;
         try
         {
             string body = await _http.GetStringAsync("https://1.1.1.1/cdn-cgi/trace", ct);
@@ -178,6 +184,7 @@ public sealed class StatsMonitor : IDisposable
 
     private async Task<string?> TryFetchFromIpWhoIsAsync(CancellationToken ct)
     {
+        if (!_isTunnelConnected()) return null;
         try
         {
             string json = await _http.GetStringAsync("https://ipwho.is/", ct);
@@ -200,6 +207,7 @@ public sealed class StatsMonitor : IDisposable
 
     private async Task<string?> TryFetchFromIpifyAsync(CancellationToken ct)
     {
+        if (!_isTunnelConnected()) return null;
         try
         {
             string ip = (await _http.GetStringAsync("https://api.ipify.org", ct)).Trim();
@@ -249,6 +257,12 @@ public sealed class StatsMonitor : IDisposable
     {
         try
         {
+            if (!_isTunnelConnected() || ResolveTunInterface() == null)
+            {
+                _lastPingMs = null;
+                return;
+            }
+
             var sw = Stopwatch.StartNew();
             using var resp = await _http.GetAsync("http://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
             sw.Stop();
