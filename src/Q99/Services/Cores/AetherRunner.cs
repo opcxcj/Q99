@@ -11,7 +11,9 @@ public static class AetherRunner
     public static (Process Process, int TargetSocksPort) Start(
         ProcessSupervisor supervisor,
         Q99Settings cfg,
-        Action<string> log)
+        Action<string> log,
+        string? upstreamOverride = null,
+        PsiphonMode? psiphonModeOverride = null)
     {
         string exePath = Path.Combine(AppPaths.CoresDir, "aether.exe");
         string configFile = Path.Combine(AppPaths.AetherDir, "aether.toml");
@@ -21,15 +23,7 @@ public static class AetherRunner
 
         var args = new List<string>
         {
-            "--config", configFile,
-            cfg.QuickReconnect ? "--quick-reconnect" : "--no-quick-reconnect",
-            "--scan", string.IsNullOrWhiteSpace(cfg.ScanMode) ? "balanced" : cfg.ScanMode,
-            cfg.IpMode switch
-            {
-                IpScanMode.IPv6 => "-6",
-                IpScanMode.Dual => "--dual",
-                _ => "-4"
-            }
+            "--config", configFile
         };
 
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -39,148 +33,178 @@ public static class AetherRunner
             ["AETHER_REPROVISION"] = cfg.AutoReprovision ? "1" : "0"
         };
 
-        if (!string.Equals(cfg.NoizeProfile, "auto", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(cfg.NoizeProfile))
+        // در حالت TorThenPsiphon فقط Psiphon داخلی Aether روی Upstream تور اجرا می‌شود (بدون WARP)
+        bool isWarpActive = cfg.Mode != CoreMode.TorThenPsiphon;
+
+        if (isWarpActive)
         {
-            args.Add("--noize");
-            args.Add(cfg.NoizeProfile);
-        }
+            args.Add(cfg.QuickReconnect ? "--quick-reconnect" : "--no-quick-reconnect");
+            args.Add("--scan");
+            args.Add(string.IsNullOrWhiteSpace(cfg.ScanMode) ? "balanced" : cfg.ScanMode);
 
-        switch (cfg.AetherProto)
-        {
-            case AetherProtocol.MasqueH3:
-                args.Add("--masque");
-                break;
-            case AetherProtocol.MasqueH2:
-                args.Add("--masque");
-                args.Add("--h2");
-                break;
-            case AetherProtocol.WireGuard:
-                args.Add("--wg");
-                break;
-            case AetherProtocol.Gool:
-                args.Add("--gool");
-                break;
-            case AetherProtocol.GoolClassic:
-                args.Add("--gool-classic");
-                break;
-            case AetherProtocol.NestedMasque:
-                args.Add("--mim");
-                break;
-            case AetherProtocol.NestedMasqueH2:
-                args.Add("--mim");
-                args.Add("--h2");
-                break;
-        }
+            args.Add(cfg.IpMode switch
+            {
+                IpScanMode.IPv6 => "-6",
+                IpScanMode.Dual => "--dual",
+                _ => "-4"
+            });
 
-        if (cfg.EnableFirewallNoize)
-        {
-            args.Add("--fragment");
-            AddOpt(args, "--fragment-size", cfg.FragmentSize);
-            AddOpt(args, "--fragment-delay", cfg.FragmentDelay);
-        }
-        if (cfg.DisableQuicV2) args.Add("--no-quic-v2");
-        if (cfg.NoDataCheck) args.Add("--no-data-check");
-        if (cfg.TlsVerify) args.Add("--tls-verify");
+            if (!string.Equals(cfg.NoizeProfile, "auto", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(cfg.NoizeProfile))
+            {
+                args.Add("--noize");
+                args.Add(cfg.NoizeProfile);
+            }
 
-        AddOpt(args, "--peer", cfg.PeerOverride);
-        AddOpt(args, "--h2-peer", cfg.H2PeerOverride);
-        AddOpt(args, "--gool-peer", cfg.GoolInnerPeer);
-        AddOpt(args, "--wiw-outer", cfg.WiwOuterPeer);
-        AddOpt(args, "--wiw-inner", cfg.WiwInnerPeer);
-        AddOpt(args, "--mim-outer", cfg.MimOuterPeer);
-        AddOpt(args, "--mim-inner", cfg.MimInnerPeer);
+            switch (cfg.AetherProto)
+            {
+                case AetherProtocol.MasqueH3:
+                    args.Add("--masque");
+                    break;
+                case AetherProtocol.MasqueH2:
+                    args.Add("--masque");
+                    args.Add("--h2");
+                    break;
+                case AetherProtocol.WireGuard:
+                    args.Add("--wg");
+                    break;
+                case AetherProtocol.Gool:
+                    args.Add("--gool");
+                    break;
+                case AetherProtocol.GoolClassic:
+                    args.Add("--gool-classic");
+                    break;
+                case AetherProtocol.NestedMasque:
+                    args.Add("--mim");
+                    break;
+                case AetherProtocol.NestedMasqueH2:
+                    args.Add("--mim");
+                    args.Add("--h2");
+                    break;
+            }
 
-        if (cfg.WgKeepaliveSecs > 0) { args.Add("--keepalive"); args.Add(cfg.WgKeepaliveSecs.ToString()); }
-        if (cfg.MasqueStartupSecs > 0) { args.Add("--startup-secs"); args.Add(cfg.MasqueStartupSecs.ToString()); }
-        if (cfg.ValidateSecs > 0) { args.Add("--validate-secs"); args.Add(cfg.ValidateSecs.ToString()); }
-        if (cfg.ReconnectSecs > 0) { args.Add("--reconnect-secs"); args.Add(cfg.ReconnectSecs.ToString()); }
+            if (cfg.EnableFirewallNoize)
+            {
+                args.Add("--fragment");
+                AddOpt(args, "--fragment-size", cfg.FragmentSize);
+                AddOpt(args, "--fragment-delay", cfg.FragmentDelay);
+            }
+            if (cfg.DisableQuicV2) args.Add("--no-quic-v2");
+            if (cfg.NoDataCheck) args.Add("--no-data-check");
+            if (cfg.TlsVerify) args.Add("--tls-verify");
 
-        AddOpt(args, "--masque-sni", cfg.MasqueSni);
+            AddOpt(args, "--peer", cfg.PeerOverride);
+            AddOpt(args, "--h2-peer", cfg.H2PeerOverride);
+            AddOpt(args, "--gool-peer", cfg.GoolInnerPeer);
+            AddOpt(args, "--wiw-outer", cfg.WiwOuterPeer);
+            AddOpt(args, "--wiw-inner", cfg.WiwInnerPeer);
+            AddOpt(args, "--mim-outer", cfg.MimOuterPeer);
+            AddOpt(args, "--mim-inner", cfg.MimInnerPeer);
 
-        if (cfg.EchMode == "auto")
-        {
-            args.Add("--ech");
-            args.Add("auto");
-        }
-        else if (cfg.EchMode == "custom" && !string.IsNullOrWhiteSpace(cfg.EchCustomConfig))
-        {
-            args.Add("--ech");
-            args.Add(cfg.EchCustomConfig.Trim());
-        }
-        AddOpt(args, "--ech-dns", cfg.EchDns);
-        AddOpt(args, "--ech-domain", cfg.EchDomain);
+            if (cfg.WgKeepaliveSecs > 0) { args.Add("--keepalive"); args.Add(cfg.WgKeepaliveSecs.ToString()); }
+            if (cfg.MasqueStartupSecs > 0) { args.Add("--startup-secs"); args.Add(cfg.MasqueStartupSecs.ToString()); }
+            if (cfg.ValidateSecs > 0) { args.Add("--validate-secs"); args.Add(cfg.ValidateSecs.ToString()); }
+            if (cfg.ReconnectSecs > 0) { args.Add("--reconnect-secs"); args.Add(cfg.ReconnectSecs.ToString()); }
 
-        AddOpt(args, "--api-address", cfg.ApiAddress);
-        AddOpt(args, "--api-host", cfg.ApiHost);
-        AddOpt(args, "--api-sni", cfg.ApiSni);
+            AddOpt(args, "--masque-sni", cfg.MasqueSni);
 
-        AddOpt(args, "--tls-groups", cfg.TlsGroups);
-        AddOpt(args, "--tls-key-shares", cfg.TlsKeyShares);
-        AddOpt(args, "--tls-ciphers", cfg.TlsCiphers);
-        AddOpt(args, "--tls13-ciphers", cfg.Tls13Ciphers);
-        AddOpt(args, "--tls-sigalgs", cfg.TlsSigAlgs);
-        AddOpt(args, "--tls-cert-compression", cfg.TlsCertCompression);
-        AddOpt(args, "--tls-alps", cfg.TlsAlps);
-        AddOpt(args, "--tls-server-padding", cfg.TlsServerPadding);
+            if (cfg.EchMode == "auto")
+            {
+                args.Add("--ech");
+                args.Add("auto");
+            }
+            else if (cfg.EchMode == "custom" && !string.IsNullOrWhiteSpace(cfg.EchCustomConfig))
+            {
+                args.Add("--ech");
+                args.Add(cfg.EchCustomConfig.Trim());
+            }
+            AddOpt(args, "--ech-dns", cfg.EchDns);
+            AddOpt(args, "--ech-domain", cfg.EchDomain);
 
-        if (cfg.DisableGrease) args.Add("--disable-grease");
-        if (cfg.EnableGreaseSigalgs) args.Add("--enable-grease-sigalgs");
-        if (cfg.EnableEchGrease) args.Add("--enable-ech-grease");
-        if (cfg.DisableOcspStapling) args.Add("--disable-ocsp-stapling");
-        if (cfg.DisableSct) args.Add("--disable-sct");
-        if (cfg.DisableSessionTicket) args.Add("--disable-session-ticket");
-        if (cfg.DisableExtensionPermutation) args.Add("--disable-extension-permutation");
+            AddOpt(args, "--api-address", cfg.ApiAddress);
+            AddOpt(args, "--api-host", cfg.ApiHost);
+            AddOpt(args, "--api-sni", cfg.ApiSni);
 
-        AddOpt(args, "--exit-loc", cfg.ExitLocation);
-        AddOpt(args, "--dns", cfg.TunnelDns);
+            AddOpt(args, "--tls-groups", cfg.TlsGroups);
+            AddOpt(args, "--tls-key-shares", cfg.TlsKeyShares);
+            AddOpt(args, "--tls-ciphers", cfg.TlsCiphers);
+            AddOpt(args, "--tls13-ciphers", cfg.Tls13Ciphers);
+            AddOpt(args, "--tls-sigalgs", cfg.TlsSigAlgs);
+            AddOpt(args, "--tls-cert-compression", cfg.TlsCertCompression);
+            AddOpt(args, "--tls-alps", cfg.TlsAlps);
+            AddOpt(args, "--tls-server-padding", cfg.TlsServerPadding);
 
-        if (!string.IsNullOrWhiteSpace(cfg.TeamName))
-        {
-            args.Add("--team");
-            args.Add(cfg.TeamName.Trim());
-            AddOpt(args, "--access-token", cfg.AccessToken);
-            AddOpt(args, "--access-id", cfg.AccessClientId);
-            AddOpt(args, "--access-secret", cfg.AccessClientSecret);
-            if (cfg.UseTeamGateway) args.Add("--gateway");
+            if (cfg.DisableGrease) args.Add("--disable-grease");
+            if (cfg.EnableGreaseSigalgs) args.Add("--enable-grease-sigalgs");
+            if (cfg.EnableEchGrease) args.Add("--enable-ech-grease");
+            if (cfg.DisableOcspStapling) args.Add("--disable-ocsp-stapling");
+            if (cfg.DisableSct) args.Add("--disable-sct");
+            if (cfg.DisableSessionTicket) args.Add("--disable-session-ticket");
+            if (cfg.DisableExtensionPermutation) args.Add("--disable-extension-permutation");
+
+            AddOpt(args, "--exit-loc", cfg.ExitLocation);
+            AddOpt(args, "--dns", cfg.TunnelDns);
+
+            if (!string.IsNullOrWhiteSpace(cfg.TeamName))
+            {
+                args.Add("--team");
+                args.Add(cfg.TeamName.Trim());
+                AddOpt(args, "--access-token", cfg.AccessToken);
+                AddOpt(args, "--access-id", cfg.AccessClientId);
+                AddOpt(args, "--access-secret", cfg.AccessClientSecret);
+                if (cfg.UseTeamGateway) args.Add("--gateway");
+            }
         }
 
         string upstreamFlag = string.IsNullOrWhiteSpace(cfg.AetherUpstreamFlag) ? "--upstream" : cfg.AetherUpstreamFlag.Trim();
-        AddOpt(args, upstreamFlag, cfg.UpstreamProxy);
+        string? effectiveUpstream = !string.IsNullOrWhiteSpace(upstreamOverride) ? upstreamOverride : cfg.UpstreamProxy;
+        AddOpt(args, upstreamFlag, effectiveUpstream);
         AddOpt(args, "--route-direct", cfg.RouteDirect);
         AddOpt(args, "--route-block", cfg.RouteBlock);
 
         int finalSocksPort;
-        if (cfg.Mode == CoreMode.ChainedAetherFirst)
+        if (cfg.Mode is CoreMode.ChainedAetherFirst or CoreMode.TorThenPsiphon)
         {
             AddOpt(args, "--psiphon-region", cfg.PsiphonRegion);
-            if (cfg.PsiphonTransportMode == PsiphonMode.Cdn)
+            var effectivePsiphonMode = psiphonModeOverride ?? cfg.PsiphonTransportMode;
+            if (effectivePsiphonMode == PsiphonMode.Cdn)
             {
                 args.Add("--psiphon-mode");
                 args.Add("cdn");
             }
-            else if (cfg.PsiphonTransportMode == PsiphonMode.Direct)
+            else if (effectivePsiphonMode == PsiphonMode.Direct)
             {
                 args.Add("--psiphon-mode");
                 args.Add("direct");
             }
 
-            args.Add("--psiphon");
-            args.Add("--bind");
-            args.Add($"127.0.0.1:{aetherPort}");
-            args.Add("--psiphon-bind");
-            args.Add($"127.0.0.1:{psiphonPort}");
+            if (cfg.Mode == CoreMode.TorThenPsiphon)
+            {
+                args.Add("--psiphon-only");
+                args.Add("--psiphon-bind");
+                args.Add($"127.0.0.1:{psiphonPort}");
+            }
+            else
+            {
+                args.Add("--psiphon");
+                args.Add("--bind");
+                args.Add($"127.0.0.1:{aetherPort}");
+                args.Add("--psiphon-bind");
+                args.Add($"127.0.0.1:{psiphonPort}");
+            }
             finalSocksPort = psiphonPort;
         }
         else
         {
-            // AetherOnly و یا لایه اولِ WarpThenTor
             args.Add("--bind");
             args.Add($"127.0.0.1:{aetherPort}");
             finalSocksPort = aetherPort;
         }
 
-        log("Starting Aether v2.4+ core...");
+        log(cfg.Mode == CoreMode.TorThenPsiphon
+            ? "Starting Psiphon core (upstream: Tor)..."
+            : "Starting Aether v2.4+ core...");
+
         var proc = supervisor.StartManaged(exePath, args, AppPaths.CoresDir, m => log($"[aether] {m}"), env);
         return (proc, finalSocksPort);
     }
