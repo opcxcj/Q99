@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Q99.Models;
@@ -30,18 +31,18 @@ public static class TorRunner
 
         var sb = new StringBuilder();
         sb.AppendLine($"SocksPort 127.0.0.1:{torPort}");
-        sb.AppendLine($"DataDirectory \"{ToTorPath(AppPaths.TorDataDir)}\"");
+        sb.AppendLine($"DataDirectory {FormatTorSafePath(AppPaths.TorDataDir)}");
         sb.AppendLine("Log notice stdout");
 
+        // مسیرهای نسبی به پوشه WorkingDirectory (tor-bundle/tor) بدون نیاز به کوتیشن حتی در Program Files
         if (File.Exists(GeoIpPath))
-            sb.AppendLine($"GeoIPFile \"{ToTorPath(GeoIpPath)}\"");
+            sb.AppendLine("GeoIPFile ../data/geoip");
         if (File.Exists(GeoIp6Path))
-            sb.AppendLine($"GeoIPv6File \"{ToTorPath(GeoIp6Path)}\"");
+            sb.AppendLine("GeoIPv6File ../data/geoip6");
 
         if (upstreamSocksPort.HasValue)
             sb.AppendLine($"Socks5Proxy 127.0.0.1:{upstreamSocksPort.Value}");
 
-        // در حالت TorThenPsiphon انتخاب کشور خروجی به عهده Psiphon است (مگر در TorOnly / WarpThenTor)
         if (cfg.Mode != CoreMode.TorThenPsiphon && !string.IsNullOrWhiteSpace(cfg.TorExitCountry))
         {
             string cc = new string(cfg.TorExitCountry.Trim().Where(char.IsLetter).Take(2).ToArray()).ToLowerInvariant();
@@ -172,8 +173,6 @@ public static class TorRunner
     private static List<string> BuildClientTransportLines(Action<string> log)
     {
         var lines = new List<string>();
-        string ptDirSlash = ToTorPath(PluggableTransportsDir);
-        if (!ptDirSlash.EndsWith('/')) ptDirSlash += "/";
 
         if (File.Exists(PtConfigPath))
         {
@@ -189,8 +188,8 @@ public static class TorRunner
                         string? raw = prop.Value.GetString();
                         if (string.IsNullOrWhiteSpace(raw)) continue;
 
-                        if (TryQuoteAndValidatePtLine(raw, ptDirSlash, out string quotedLine))
-                            lines.Add(quotedLine);
+                        if (TryResolveRelativePtLine(raw, out string resolvedLine))
+                            lines.Add(resolvedLine);
                     }
                 }
             }
@@ -209,24 +208,23 @@ public static class TorRunner
 
         if (File.Exists(lyrebird))
         {
-            string lPath = $"\"{ToTorPath(lyrebird)}\"";
-            lines.Add($"ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,webtunnel exec {lPath}");
+            lines.Add("ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,webtunnel exec pluggable_transports/lyrebird.exe");
             lines.Add(File.Exists(snowflake)
-                ? $"ClientTransportPlugin snowflake exec \"{ToTorPath(snowflake)}\""
-                : $"ClientTransportPlugin snowflake exec {lPath}");
+                ? "ClientTransportPlugin snowflake exec pluggable_transports/snowflake-client.exe"
+                : "ClientTransportPlugin snowflake exec pluggable_transports/lyrebird.exe");
         }
         else if (File.Exists(snowflake))
         {
-            lines.Add($"ClientTransportPlugin snowflake exec \"{ToTorPath(snowflake)}\"");
+            lines.Add("ClientTransportPlugin snowflake exec pluggable_transports/snowflake-client.exe");
         }
 
         if (File.Exists(conjure))
-            lines.Add($"ClientTransportPlugin conjure exec \"{ToTorPath(conjure)}\" -registerURL https://registration.refraction.network/api");
+            lines.Add("ClientTransportPlugin conjure exec pluggable_transports/conjure-client.exe -registerURL https://registration.refraction.network/api");
 
         return lines;
     }
 
-    private static bool TryQuoteAndValidatePtLine(string rawLine, string ptDirSlash, out string result)
+    private static bool TryResolveRelativePtLine(string rawLine, out string result)
     {
         result = "";
         int execIdx = rawLine.IndexOf(" exec ", StringComparison.OrdinalIgnoreCase);
@@ -239,19 +237,32 @@ public static class TorRunner
         string rawExe = firstSpace < 0 ? afterExec : afterExec[..firstSpace];
         string extraArgs = firstSpace < 0 ? "" : afterExec[firstSpace..];
 
-        string resolvedExe = rawExe
-            .Replace("${pt_path}", ptDirSlash, StringComparison.Ordinal)
+        string fileName = rawExe
+            .Replace("${pt_path}", "", StringComparison.Ordinal)
             .Replace("${pt_extension}", ".exe", StringComparison.Ordinal)
             .Trim('"');
 
-        string windowsExePath = resolvedExe.Replace('/', Path.DirectorySeparatorChar);
-        if (!File.Exists(windowsExePath))
+        if (!File.Exists(Path.Combine(PluggableTransportsDir, fileName)))
             return false;
 
-        result = $"{prefix} exec \"{ToTorPath(resolvedExe)}\"{extraArgs}";
+        result = $"{prefix} exec pluggable_transports/{fileName}{extraArgs}";
         return true;
     }
 
-    private static string ToTorPath(string windowsPath) =>
-        windowsPath.Replace('\\', '/');
+    private static string FormatTorSafePath(string path)
+    {
+        if (path.Contains(' '))
+        {
+            var shortBuf = new StringBuilder(260);
+            uint len = GetShortPathNameW(path, shortBuf, (uint)shortBuf.Capacity);
+            if (len > 0 && len < shortBuf.Capacity)
+                path = shortBuf.ToString();
+        }
+
+        string forward = path.Replace('\\', '/');
+        return forward.Contains(' ') ? $"\"{forward}\"" : forward;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetShortPathNameW(string lpszLongPath, StringBuilder lpszShortPath, uint cchBuffer);
 }
