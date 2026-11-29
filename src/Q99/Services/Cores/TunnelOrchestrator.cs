@@ -534,7 +534,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
     {
         try
         {
-            foreach (var name in new[] { "sing-box.json", "torrc" })
+            foreach (var name in new[] { "sing-box.json", "torrc", "psiphon-upstream.json" })
             {
                 string path = Path.Combine(AppPaths.RuntimeDir, name);
                 if (File.Exists(path)) File.Delete(path);
