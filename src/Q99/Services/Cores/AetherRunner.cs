@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Security;
@@ -180,8 +181,17 @@ public static class AetherRunner
 
             if (cfg.Mode == CoreMode.TorThenPsiphon)
             {
+                if (!string.IsNullOrWhiteSpace(effectiveUpstream))
+                {
+                    string psConfigPath = Path.Combine(AppPaths.RuntimeDir, "psiphon-upstream.json");
+                    string psJson = JsonSerializer.Serialize(new { UpstreamProxyURL = effectiveUpstream.Trim() });
+                    File.WriteAllText(psConfigPath, psJson);
+                    args.Add("--psiphon-config");
+                    args.Add(psConfigPath);
+                }
+
                 args.Add("--psiphon-only");
-                args.Add("--psiphon-bind");
+                args.Add("--bind");
                 args.Add($"127.0.0.1:{psiphonPort}");
             }
             else
