@@ -13,9 +13,20 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+
+    <AetherVersion Condition="'$(AetherVersion)' == ''">v2.4.0</AetherVersion>
+    <SingBoxVersion Condition="'$(SingBoxVersion)' == ''">latest</SingBoxVersion>
+    <TorVersion Condition="'$(TorVersion)' == ''">0.4.9.x</TorVersion>
+    <TorBundleVersion Condition="'$(TorBundleVersion)' == ''">16.0.x</TorBundleVersion>
+    <WintunVersion Condition="'$(WintunVersion)' == ''">0.14.1</WintunVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="Assets\q99.ico" Condition="Exists('Assets\q99.ico')" />
+    <AssemblyMetadata Include="AetherVersion" Value="$(AetherVersion)" />
+    <AssemblyMetadata Include="SingBoxVersion" Value="$(SingBoxVersion)" />
+    <AssemblyMetadata Include="TorVersion" Value="$(TorVersion)" />
+    <AssemblyMetadata Include="TorBundleVersion" Value="$(TorBundleVersion)" />
+    <AssemblyMetadata Include="WintunVersion" Value="$(WintunVersion)" />
   </ItemGroup>
 </Project>
