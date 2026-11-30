@@ -169,6 +169,20 @@ jobs:
             Copy-Item -Path $wtDll.FullName -Destination (Join-Path $coresDir "wintun.dll") -Force
           }
 
+          # --- ثبت دقیق شماره نسخه هسته‌های دانلودشده برای بخش About ---
+          $aeVer = if ($aeRelease.tag_name) { $aeRelease.tag_name } else { $env:AETHER_TAG }
+          $sbVer = if ($sbRelease.tag_name) { $sbRelease.tag_name } else { $env:SINGBOX_TAG }
+          $torExe = Join-Path $torBundleDir "tor\tor.exe"
+          $torOut = (& $torExe --version | Select-Object -First 1)
+          $torCoreVer = if ($torOut -match '(\d+\.\d+\.\d+(?:\.\d+)?)') { $Matches[1] } else { $tv }
+          $wtVer = if ($env:WINTUN_URL -match 'wintun-(\d+\.\d+(?:\.\d+)?)') { $Matches[1] } else { "0.14.1" }
+
+          "Q99_AETHER_VERSION=$aeVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_SINGBOX_VERSION=$sbVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_TOR_VERSION=$torCoreVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_TOR_BUNDLE_VERSION=$tv" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_WINTUN_VERSION=$wtVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
           Write-Host "Cores ready in bin-cores:"
           Get-ChildItem -Path $coresDir | Format-Table Name, Length
 
