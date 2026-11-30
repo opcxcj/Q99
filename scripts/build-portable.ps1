@@ -14,6 +14,12 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "1.0.0" }
 }
 
+$AetherVer    = if ($env:Q99_AETHER_VERSION)     { $env:Q99_AETHER_VERSION }     else { "v2.4.0" }
+$SingBoxVer   = if ($env:Q99_SINGBOX_VERSION)    { $env:Q99_SINGBOX_VERSION }    else { "latest" }
+$TorVer       = if ($env:Q99_TOR_VERSION)        { $env:Q99_TOR_VERSION }        else { "0.4.9.x" }
+$TorBundleVer = if ($env:Q99_TOR_BUNDLE_VERSION) { $env:Q99_TOR_BUNDLE_VERSION } else { "16.0.x" }
+$WintunVer    = if ($env:Q99_WINTUN_VERSION)     { $env:Q99_WINTUN_VERSION }     else { "0.14.1" }
+
 # Generate Q99 icon via Windows PowerShell (System.Drawing built-in)
 $IconScript = Join-Path $PSScriptRoot "generate-icon.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $IconScript
@@ -33,6 +39,11 @@ function Publish-Package([string]$FolderName, [string]$ZipName, [bool]$SelfConta
       -r win-x64 `
       --self-contained $scFlag `
       -p:Version=$Version `
+      -p:AetherVersion=$AetherVer `
+      -p:SingBoxVersion=$SingBoxVer `
+      -p:TorVersion=$TorVer `
+      -p:TorBundleVersion=$TorBundleVer `
+      -p:WintunVersion=$WintunVer `
       -p:PublishSingleFile=true `
       -p:EnableCompressionInSingleFile=$scFlag `
       -p:IncludeNativeLibrariesForSelfExtract=$scFlag `
