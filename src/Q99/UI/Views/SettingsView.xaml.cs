@@ -159,6 +159,47 @@ public partial class SettingsView : UserControl
 
         LoadFromSettings();
         UpdateSettingsLockState(_orchestrator.State);
+        InitAboutVersions();
+    }
+
+    private void InitAboutVersions()
+    {
+        ApplyVersionSnapshot(CoreVersionReader.GetBuildDefaults());
+        _ = LoadLiveAboutVersionsAsync();
+    }
+
+    private async Task LoadLiveAboutVersionsAsync()
+    {
+        try
+        {
+            var snap = await CoreVersionReader.GetLiveSnapshotAsync();
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            _ = Dispatcher.BeginInvoke(() => ApplyVersionSnapshot(snap));
+        }
+        catch { }
+    }
+
+    private void ApplyVersionSnapshot(CoreVersionSnapshot snap)
+    {
+        TxtAboutVersion.Text = $"v{snap.AppVersion} · GPL-3.0";
+        TxtVerAether.Text = snap.AetherVersion;
+        TxtVerTor.Text = snap.TorVersion;
+        TxtVerTorBundle.Text = snap.TorBundleVersion;
+        TxtVerPsiphon.Text = $"via {snap.AetherVersion}";
+        TxtVerSingBox.Text = snap.SingBoxVersion;
+        TxtVerWintun.Text = snap.WintunVersion;
+    }
+
+    private void BtnAboutLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string url && Uri.IsWellFormedUriString(url, UriKind.Absolute))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch { }
+        }
     }
 
     public void SyncThemeSelection()
