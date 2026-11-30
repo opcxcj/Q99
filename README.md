@@ -3,6 +3,8 @@
 [English](#english) | [فارسی](#فارسی)
 
 ---
+<img width="1200" height="896" alt="Q99_VPN_client_infographic_features_87cac27e" src="https://github.com/user-attachments/assets/4a0aaea8-f07f-4d51-844b-5d088f25f7e2" />
+
 
 ## English
 
