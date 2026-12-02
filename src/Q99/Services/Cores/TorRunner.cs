@@ -240,12 +240,14 @@ public static class TorRunner
         string fileName = rawExe
             .Replace("${pt_path}", "", StringComparison.Ordinal)
             .Replace("${pt_extension}", ".exe", StringComparison.Ordinal)
-            .Trim('"');
+            .Trim('"', '/', '\\');
 
-        if (!File.Exists(Path.Combine(PluggableTransportsDir, fileName)))
+        string fullPath = Path.Combine(PluggableTransportsDir, fileName.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(fullPath))
             return false;
 
-        result = $"{prefix} exec pluggable_transports/{fileName}{extraArgs}";
+        string torRelPath = fileName.Replace('\\', '/');
+        result = $"{prefix} exec pluggable_transports/{torRelPath}{extraArgs}";
         return true;
     }
 
