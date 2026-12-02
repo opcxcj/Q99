@@ -64,7 +64,7 @@ public partial class HomeView : UserControl
                 {
                     _wasReconnecting = false;
                     TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
-                    _stats.Start(_orchestrator.ActiveTunInterfaceName);
+                    _stats.Start(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
                 }
             }
             else if (state == ConnectionState.Disconnected)
@@ -149,7 +149,7 @@ public partial class HomeView : UserControl
                 await _orchestrator.ConnectAsync(_settings, _connectCts.Token);
                 _connectedSinceUtc = DateTime.UtcNow;
                 TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
-                _stats.Start(_orchestrator.ActiveTunInterfaceName);
+                _stats.Start(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
             }
             catch (OperationCanceledException)
             {
@@ -212,7 +212,7 @@ public partial class HomeView : UserControl
                 _currentPercent = 0;
                 PrgConnect.Value = 0;
                 UpdateProgressArc(0);
-                if (ErrorBanner.Visibility != Visibility.Visible)
+                if (ErrorBanner.Visibility != Visibility.Visible && TxtStage.Text != "Connection cancelled.")
                     TxtStage.Text = "Ready";
                 break;
 
