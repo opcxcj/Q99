@@ -107,6 +107,7 @@ public partial class SettingsView : UserControl
     private bool _loading = true;
     private bool _logsDirty = true;
     private bool _settingsDirty;
+    private bool _liveVersionsLoaded;
 
     public SettingsView(
         Q99Settings settings,
@@ -145,10 +146,19 @@ public partial class SettingsView : UserControl
 
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible && _logsDirty)
-                RefreshLogs();
-            else if (!IsVisible)
+            if (IsVisible)
+            {
+                if (_logsDirty) RefreshLogs();
+                if (!_liveVersionsLoaded)
+                {
+                    _liveVersionsLoaded = true;
+                    _ = LoadLiveAboutVersionsAsync();
+                }
+            }
+            else
+            {
                 FlushSave();
+            }
         };
 
         Unloaded += (_, _) =>
@@ -159,16 +169,10 @@ public partial class SettingsView : UserControl
 
         LoadFromSettings();
         UpdateSettingsLockState(_orchestrator.State);
-        InitAboutVersions();
+        ApplyVersionSnapshot(CoreVersionReader.GetBuildDefaults());
     }
 
     public void FlushPendingSave() => FlushSave();
-
-    private void InitAboutVersions()
-    {
-        ApplyVersionSnapshot(CoreVersionReader.GetBuildDefaults());
-        _ = LoadLiveAboutVersionsAsync();
-    }
 
     private async Task LoadLiveAboutVersionsAsync()
     {
