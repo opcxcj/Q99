@@ -162,6 +162,8 @@ public partial class SettingsView : UserControl
         InitAboutVersions();
     }
 
+    public void FlushPendingSave() => FlushSave();
+
     private void InitAboutVersions()
     {
         ApplyVersionSnapshot(CoreVersionReader.GetBuildDefaults());
