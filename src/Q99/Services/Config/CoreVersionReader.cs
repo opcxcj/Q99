@@ -46,29 +46,29 @@ public static partial class CoreVersionReader
             return _cached;
 
         var defaults = GetBuildDefaults();
-        return await Task.Run(() =>
-        {
-            string aether = ProbeAetherVersion() ?? defaults.AetherVersion;
-            string tor = ProbeTorVersion() ?? defaults.TorVersion;
-            string singBox = ProbeSingBoxVersion() ?? defaults.SingBoxVersion;
-            string wintun = ProbeWintunVersion() ?? defaults.WintunVersion;
 
-            var snap = defaults with
-            {
-                AetherVersion = aether,
-                TorVersion = tor,
-                SingBoxVersion = singBox,
-                WintunVersion = wintun
-            };
-            _cached = snap;
-            return snap;
-        });
+        var aetherTask = ProbeAetherVersionAsync();
+        var torTask = ProbeTorVersionAsync();
+        var singBoxTask = ProbeSingBoxVersionAsync();
+        var wintunTask = Task.Run(ProbeWintunVersion);
+
+        await Task.WhenAll(aetherTask, torTask, singBoxTask, wintunTask);
+
+        var snap = defaults with
+        {
+            AetherVersion = aetherTask.Result ?? defaults.AetherVersion,
+            TorVersion = torTask.Result ?? defaults.TorVersion,
+            SingBoxVersion = singBoxTask.Result ?? defaults.SingBoxVersion,
+            WintunVersion = wintunTask.Result ?? defaults.WintunVersion
+        };
+        _cached = snap;
+        return snap;
     }
 
-    private static string? ProbeAetherVersion()
+    private static async Task<string?> ProbeAetherVersionAsync()
     {
         string exe = Path.Combine(AppPaths.CoresDir, "aether.exe");
-        string? output = RunVersionCommand(exe, "--version", AppPaths.CoresDir);
+        string? output = await RunVersionCommandAsync(exe, "--version", AppPaths.CoresDir);
         if (string.IsNullOrWhiteSpace(output)) return null;
 
         var m = SemVerRegex().Match(output);
@@ -77,10 +77,10 @@ public static partial class CoreVersionReader
         return v.StartsWith('v') ? v : $"v{v}";
     }
 
-    private static string? ProbeSingBoxVersion()
+    private static async Task<string?> ProbeSingBoxVersionAsync()
     {
         string exe = Path.Combine(AppPaths.CoresDir, "sing-box.exe");
-        string? output = RunVersionCommand(exe, "version", AppPaths.CoresDir);
+        string? output = await RunVersionCommandAsync(exe, "version", AppPaths.CoresDir);
         if (string.IsNullOrWhiteSpace(output)) return null;
 
         var m = SemVerRegex().Match(output);
@@ -89,10 +89,10 @@ public static partial class CoreVersionReader
         return v.StartsWith('v') ? v : $"v{v}";
     }
 
-    private static string? ProbeTorVersion()
+    private static async Task<string?> ProbeTorVersionAsync()
     {
         if (!File.Exists(TorRunner.TorExePath)) return null;
-        string? output = RunVersionCommand(TorRunner.TorExePath, "--version", Path.GetDirectoryName(TorRunner.TorExePath)!);
+        string? output = await RunVersionCommandAsync(TorRunner.TorExePath, "--version", Path.GetDirectoryName(TorRunner.TorExePath)!);
         if (string.IsNullOrWhiteSpace(output)) return null;
 
         var m = TorVerRegex().Match(output);
@@ -122,7 +122,7 @@ public static partial class CoreVersionReader
         }
     }
 
-    private static string? RunVersionCommand(string exePath, string arg, string workingDir)
+    private static async Task<string?> RunVersionCommandAsync(string exePath, string arg, string workingDir)
     {
         if (!File.Exists(exePath)) return null;
         try
@@ -141,12 +141,23 @@ public static partial class CoreVersionReader
                 }
             };
             if (!proc.Start()) return null;
-            string stdout = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(1500))
+
+            using var cts = new CancellationTokenSource(1500);
+            var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+
+            try
             {
-                try { proc.Kill(); } catch { }
+                await proc.WaitForExitAsync(cts.Token);
+                string stdout = await outTask;
+                string stderr = await errTask;
+                return string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
             }
-            return stdout;
+            catch (OperationCanceledException)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
         }
         catch
         {
