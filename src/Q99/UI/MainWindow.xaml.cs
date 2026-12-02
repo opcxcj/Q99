@@ -89,6 +89,7 @@ public partial class MainWindow : Window
     private void ExitApplication()
     {
         _allowClose = true;
+        _settingsView.FlushPendingSave();
         _homeView.Cleanup();
         _tray.Dispose();
         Close();
@@ -104,6 +105,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _settingsView.FlushPendingSave();
         _homeView.Cleanup();
         _tray.Dispose();
         base.OnClosing(e);
