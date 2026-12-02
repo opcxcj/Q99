@@ -11,10 +11,14 @@ public sealed class StatsMonitor : IDisposable
 {
     private string _tunName;
     private readonly Func<bool> _isTunnelConnected;
-    private readonly HttpClient _http;
-    private CancellationTokenSource? _cts;
+
+    private HttpClient? _http;
+    private int _httpPort;
+    private CancellationTokenSource? _loopCts;
+    private CancellationTokenSource? _ipCts;
 
     private NetworkInterface? _cachedNic;
+    private int _activeSocksPort = 1819;
     private long _baseRx;
     private long _baseTx;
     private long _prevRx;
@@ -22,6 +26,8 @@ public sealed class StatsMonitor : IDisposable
     private bool _baselineSet;
     private int? _lastPingMs;
     private int _pingInFlight;
+    private volatile bool _running;
+    private volatile bool _uiVisible = true;
     private bool _disposed;
 
     public event Action<TrafficStats>? StatsUpdated;
@@ -31,16 +37,27 @@ public sealed class StatsMonitor : IDisposable
     {
         _tunName = tunInterfaceName;
         _isTunnelConnected = isTunnelConnected ?? (() => true);
-        var handler = new SocketsHttpHandler
-        {
-            UseProxy = false,
-            PooledConnectionLifetime = TimeSpan.FromSeconds(30),
-            MaxConnectionsPerServer = 2
-        };
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
     }
 
-    public void Start(string? tunInterfaceName = null)
+    public void SetUiVisible(bool visible)
+    {
+        if (_disposed || _uiVisible == visible) return;
+        _uiVisible = visible;
+
+        if (!_running) return;
+
+        if (visible)
+        {
+            if (_loopCts == null)
+                StartStatsLoop();
+        }
+        else
+        {
+            StopStatsLoop();
+        }
+    }
+
+    public void Start(string? tunInterfaceName = null, int activeSocksPort = 1819)
     {
         if (_disposed) return;
         Stop();
@@ -48,28 +65,76 @@ public sealed class StatsMonitor : IDisposable
         if (!string.IsNullOrWhiteSpace(tunInterfaceName))
             _tunName = tunInterfaceName;
 
+        _activeSocksPort = activeSocksPort;
+        EnsureProxyHttpClient(activeSocksPort);
+
         _cachedNic = null;
         _baselineSet = false;
         _lastPingMs = null;
+        _running = true;
 
-        var cts = new CancellationTokenSource();
-        _cts = cts;
         ExitAddressUpdated?.Invoke("Resolving IP...");
-        _ = RunLoopAsync(cts.Token);
-        _ = FetchExitAddressAsync(cts.Token);
+
+        if (_uiVisible)
+            StartStatsLoop();
+
+        var ipCts = new CancellationTokenSource();
+        _ipCts = ipCts;
+        _ = FetchExitAddressAsync(ipCts.Token);
     }
 
     public void Stop()
     {
-        var cts = Interlocked.Exchange(ref _cts, null);
+        _running = false;
+        StopStatsLoop();
+
+        var ipCts = Interlocked.Exchange(ref _ipCts, null);
+        if (ipCts != null)
+        {
+            try { ipCts.Cancel(); } catch { }
+            ipCts.Dispose();
+        }
+
+        _cachedNic = null;
+        _baselineSet = false;
+        StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
+        ExitAddressUpdated?.Invoke(null);
+    }
+
+    private void StartStatsLoop()
+    {
+        StopStatsLoop();
+        var cts = new CancellationTokenSource();
+        _loopCts = cts;
+        _ = RunLoopAsync(cts.Token);
+    }
+
+    private void StopStatsLoop()
+    {
+        var cts = Interlocked.Exchange(ref _loopCts, null);
         if (cts != null)
         {
             try { cts.Cancel(); } catch { }
             cts.Dispose();
         }
-        _cachedNic = null;
-        StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
-        ExitAddressUpdated?.Invoke(null);
+    }
+
+    private void EnsureProxyHttpClient(int socksPort)
+    {
+        if (_http != null && _httpPort == socksPort)
+            return;
+
+        var old = _http;
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = true,
+            Proxy = new WebProxy($"socks5://127.0.0.1:{socksPort}"),
+            PooledConnectionLifetime = TimeSpan.FromSeconds(25),
+            MaxConnectionsPerServer = 2
+        };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        _httpPort = socksPort;
+        old?.Dispose();
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
@@ -79,7 +144,7 @@ public sealed class StatsMonitor : IDisposable
 
         try
         {
-            while (await timer.WaitForNextTickAsync(ct))
+            while (await timer.WaitForNextTickAsync(ct) && _running && _uiVisible)
             {
                 var nic = ResolveTunInterface();
                 double downSpeed = 0;
@@ -137,7 +202,7 @@ public sealed class StatsMonitor : IDisposable
                 catch (OperationCanceledException) { return; }
             }
 
-            if (!_isTunnelConnected() || ResolveTunInterface() == null)
+            if (!_isTunnelConnected())
                 continue;
 
             string? info = await TryFetchFromCloudflareTraceAsync(ct)
@@ -158,10 +223,11 @@ public sealed class StatsMonitor : IDisposable
 
     private async Task<string?> TryFetchFromCloudflareTraceAsync(CancellationToken ct)
     {
-        if (!_isTunnelConnected()) return null;
+        var http = _http;
+        if (http == null || !_isTunnelConnected()) return null;
         try
         {
-            string body = await _http.GetStringAsync("https://1.1.1.1/cdn-cgi/trace", ct);
+            string body = await http.GetStringAsync("https://1.1.1.1/cdn-cgi/trace", ct);
             string? ip = null;
             string? loc = null;
 
@@ -184,10 +250,11 @@ public sealed class StatsMonitor : IDisposable
 
     private async Task<string?> TryFetchFromIpWhoIsAsync(CancellationToken ct)
     {
-        if (!_isTunnelConnected()) return null;
+        var http = _http;
+        if (http == null || !_isTunnelConnected()) return null;
         try
         {
-            string json = await _http.GetStringAsync("https://ipwho.is/", ct);
+            string json = await http.GetStringAsync("https://ipwho.is/", ct);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -207,10 +274,11 @@ public sealed class StatsMonitor : IDisposable
 
     private async Task<string?> TryFetchFromIpifyAsync(CancellationToken ct)
     {
-        if (!_isTunnelConnected()) return null;
+        var http = _http;
+        if (http == null || !_isTunnelConnected()) return null;
         try
         {
-            string ip = (await _http.GetStringAsync("https://api.ipify.org", ct)).Trim();
+            string ip = (await http.GetStringAsync("https://api.ipify.org", ct)).Trim();
             if (IPAddress.TryParse(ip, out _))
                 return ip;
         }
@@ -257,14 +325,15 @@ public sealed class StatsMonitor : IDisposable
     {
         try
         {
-            if (!_isTunnelConnected() || ResolveTunInterface() == null)
+            var http = _http;
+            if (http == null || !_isTunnelConnected() || !_uiVisible)
             {
                 _lastPingMs = null;
                 return;
             }
 
             var sw = Stopwatch.StartNew();
-            using var resp = await _http.GetAsync("http://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await http.GetAsync("http://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
             sw.Stop();
             _lastPingMs = resp.IsSuccessStatusCode ? (int)sw.ElapsedMilliseconds : null;
         }
@@ -283,6 +352,7 @@ public sealed class StatsMonitor : IDisposable
         if (_disposed) return;
         _disposed = true;
         Stop();
-        _http.Dispose();
+        _http?.Dispose();
+        _http = null;
     }
 }
