@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 {
     private readonly Q99Settings _settings;
     private readonly TunnelOrchestrator _orchestrator;
+    private readonly StatsMonitor _stats;
     private readonly HomeView _homeView;
     private readonly SettingsView _settingsView;
     private readonly TrayIconService _tray;
@@ -28,6 +29,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _settings = settings;
         _orchestrator = orchestrator;
+        _stats = stats;
 
         TryLoadWindowIcon();
 
@@ -51,10 +53,20 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => _tray.UpdateState(state, _settings.GetActiveProfileTitle()));
         };
 
+        IsVisibleChanged += (_, _) => UpdateStatsVisibility();
+        StateChanged += (_, _) => UpdateStatsVisibility();
         Application.Current.SessionEnding += (_, _) => _allowClose = true;
 
         UpdateThemePill();
         SelectTab(isHome: true);
+    }
+
+    private void UpdateStatsVisibility()
+    {
+        bool visible = IsVisible && WindowState != WindowState.Minimized;
+        _stats.SetUiVisible(visible);
+        if (visible && MainContent.Content == _homeView)
+            _homeView.RefreshVisualState();
     }
 
     private static Color GetCurrentConnectedColor() =>
