@@ -31,11 +31,15 @@ public sealed partial class TunnelOrchestrator : IDisposable
     private Process? _activeSingBox;
     private volatile bool _torBootstrapped;
     private bool _networkHooked;
+    private long _lastNetworkRefreshTick;
     private volatile bool _userStopping;
+    private volatile int _stateValue = (int)ConnectionState.Disconnected;
     private bool _disposed;
 
     public string ActiveTunInterfaceName { get; private set; } = SingBoxConfigBuilder.TunInterfaceName;
-    public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
+    public int ActiveSocksPort { get; private set; } = 1819;
+    public ConnectionState State => (ConnectionState)_stateValue;
+
     public event Action<ConnectionState>? StateChanged;
     public event Action<ConnectionProgress>? ProgressChanged;
     public event Action<string>? ConnectionLost;
@@ -126,6 +130,8 @@ public sealed partial class TunnelOrchestrator : IDisposable
             {
                 finalSocksPort = await StartAndVerifyAetherAsync(cfg, minProgress: 20, maxProgress: 82, upstreamOverride: null, ct);
             }
+
+            ActiveSocksPort = finalSocksPort;
 
             if (cfg.EnableDnsLeakGuard)
             {
@@ -481,6 +487,12 @@ public sealed partial class TunnelOrchestrator : IDisposable
         if (_disposed || _userStopping || State != ConnectionState.Connected || _activeCfg?.EnableDnsLeakGuard != true)
             return;
 
+        long now = Environment.TickCount64;
+        long prev = Interlocked.Read(ref _lastNetworkRefreshTick);
+        if (now - prev < 1500)
+            return;
+
+        Interlocked.Exchange(ref _lastNetworkRefreshTick, now);
         try { _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName, Log); }
         catch { }
     }
@@ -805,7 +817,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
 
     private void SetState(ConnectionState state)
     {
-        State = state;
+        Interlocked.Exchange(ref _stateValue, (int)state);
         StateChanged?.Invoke(state);
     }
 
