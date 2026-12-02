@@ -13,37 +13,44 @@ public sealed class LeakGuard
     private const int NET_FW_IP_PROTOCOL_UDP = 17;
     private const int NET_FW_PROFILE2_ALL = 0x7FFFFFFF;
 
-    public void EnableDnsLeakBlock(string tunInterfaceName)
+    public void EnableDnsLeakBlock(string tunInterfaceName, Action<string>? log = null)
     {
         CleanupStaleRules();
 
-        var physicalIfaces = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(nic =>
-                nic.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
-                !string.Equals(nic.Name, tunInterfaceName, StringComparison.OrdinalIgnoreCase) &&
-                !nic.Name.StartsWith("Q99Tun", StringComparison.OrdinalIgnoreCase) &&
-                nic.OperationalStatus == OperationalStatus.Up)
-            .Select(nic => (object)nic.Name)
-            .ToArray();
-
-        if (physicalIfaces.Length == 0)
-            return;
-
-        object? policy = null;
-        object? rules = null;
         try
         {
-            policy = CreateFirewallPolicy();
-            dynamic dynPolicy = policy;
-            rules = dynPolicy.Rules;
+            var physicalIfaces = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(nic =>
+                    nic.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                    !string.Equals(nic.Name, tunInterfaceName, StringComparison.OrdinalIgnoreCase) &&
+                    !nic.Name.StartsWith("Q99Tun", StringComparison.OrdinalIgnoreCase) &&
+                    nic.OperationalStatus == OperationalStatus.Up)
+                .Select(nic => (object)nic.Name)
+                .ToArray();
 
-            AddBlockRule(rules, $"{RulePrefix}DNS_UDP", NET_FW_IP_PROTOCOL_UDP, physicalIfaces);
-            AddBlockRule(rules, $"{RulePrefix}DNS_TCP", NET_FW_IP_PROTOCOL_TCP, physicalIfaces);
+            if (physicalIfaces.Length == 0)
+                return;
+
+            object? policy = null;
+            object? rules = null;
+            try
+            {
+                policy = CreateFirewallPolicy();
+                dynamic dynPolicy = policy;
+                rules = dynPolicy.Rules;
+
+                AddBlockRule(rules, $"{RulePrefix}DNS_UDP", NET_FW_IP_PROTOCOL_UDP, physicalIfaces);
+                AddBlockRule(rules, $"{RulePrefix}DNS_TCP", NET_FW_IP_PROTOCOL_TCP, physicalIfaces);
+            }
+            finally
+            {
+                ReleaseCom(rules);
+                ReleaseCom(policy);
+            }
         }
-        finally
+        catch (Exception ex)
         {
-            ReleaseCom(rules);
-            ReleaseCom(policy);
+            log?.Invoke($"Warning: DNS firewall guard could not be applied ({ex.Message}).");
         }
     }
 
