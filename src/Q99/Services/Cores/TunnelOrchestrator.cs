@@ -18,6 +18,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
 
     private readonly ProcessSupervisor _supervisor = new();
     private readonly LeakGuard _leakGuard = new();
+    private readonly SemaphoreSlim _opLock = new(1, 1);
     private readonly Queue<string> _logs = new(MaxLogLines + 1);
     private readonly Queue<string> _recentErrors = new(8);
     private readonly object _logLock = new();
@@ -42,7 +43,6 @@ public sealed partial class TunnelOrchestrator : IDisposable
 
     public TunnelOrchestrator()
     {
-        // پاک‌سازی اولیه در پس‌زمینه تا استارت UI بدون هیچ فریز باشد
         _initialCleanupTask = Task.Run(() =>
         {
             _leakGuard.CleanupStaleRules();
@@ -60,24 +60,39 @@ public sealed partial class TunnelOrchestrator : IDisposable
     public async Task ConnectAsync(Q99Settings cfg, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (State != ConnectionState.Disconnected) return;
-
         await _initialCleanupTask.WaitAsync(ct);
 
-        _userStopping = false;
-        _activeCfg = cfg;
-        ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
-        lock (_logLock) _recentErrors.Clear();
-
-        SetState(ConnectionState.Connecting);
+        await _opLock.WaitAsync(ct);
         try
         {
-            await ConnectInternalAsync(cfg, isAutoReconnect: false, ct);
+            if (State != ConnectionState.Disconnected) return;
+
+            _userStopping = false;
+            _activeCfg = cfg;
+            ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
+            lock (_logLock) _recentErrors.Clear();
+
+            SetState(ConnectionState.Connecting);
+            try
+            {
+                await ConnectInternalAsync(cfg, isAutoReconnect: false, ct);
+            }
+            catch
+            {
+                await Task.Run(() =>
+                {
+                    StopCoresOnly();
+                    EnsureCacheClean(logAlways: false);
+                });
+                ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
+                ReportProgress(0, "Disconnected");
+                SetState(ConnectionState.Disconnected);
+                throw;
+            }
         }
-        catch
+        finally
         {
-            await DisconnectAsync();
-            throw;
+            _opLock.Release();
         }
     }
 
@@ -116,7 +131,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
             {
                 ReportProgress(85, "Applying DNS leak firewall guard...");
                 Log("Applying DNS leak firewall guard...");
-                _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName);
+                _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName, Log);
                 HookNetworkChange(true);
             }
 
@@ -347,28 +362,40 @@ public sealed partial class TunnelOrchestrator : IDisposable
     {
         if (_userStopping || _disposed || _activeCfg == null) return;
 
-        SetState(ConnectionState.Reconnecting);
-        ReportProgress(35, "Connection lost, reconnecting...");
-
-        for (int attempt = 1; attempt <= 2 && !ct.IsCancellationRequested && !_userStopping; attempt++)
+        bool reconnected = false;
+        await _opLock.WaitAsync(ct);
+        try
         {
-            try
-            {
-                StopCoresOnly();
-                await Task.Delay(1500, ct);
+            if (_userStopping || _disposed || _activeCfg == null) return;
 
-                ReportProgress(45, $"Reconnecting (attempt {attempt}/2)...");
-                await ConnectInternalAsync(_activeCfg, isAutoReconnect: true, ct);
-                return;
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex)
+            SetState(ConnectionState.Reconnecting);
+            ReportProgress(35, "Connection lost, reconnecting...");
+
+            for (int attempt = 1; attempt <= 2 && !ct.IsCancellationRequested && !_userStopping; attempt++)
             {
-                Log($"Auto-reconnect attempt {attempt} failed: {ex.Message}");
+                try
+                {
+                    StopCoresOnly();
+                    await Task.Delay(1500, ct);
+
+                    ReportProgress(45, $"Reconnecting (attempt {attempt}/2)...");
+                    await ConnectInternalAsync(_activeCfg, isAutoReconnect: true, ct);
+                    reconnected = true;
+                    return;
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    Log($"Auto-reconnect attempt {attempt} failed: {ex.Message}");
+                }
             }
         }
+        finally
+        {
+            _opLock.Release();
+        }
 
-        if (!_userStopping && !_disposed)
+        if (!reconnected && !_userStopping && !_disposed)
         {
             await DisconnectAsync();
             ConnectionLost?.Invoke("Tunnel connection dropped and automatic reconnect failed.");
@@ -418,7 +445,6 @@ public sealed partial class TunnelOrchestrator : IDisposable
         Log($"[aether] {msg}");
         if (_userStopping || _disposed) return;
 
-        // فقط رویدادهای واقعی ری‌کانکت هسته (بدون match اشتباه روی disconnected یا --no-quick-reconnect)
         if (State == ConnectionState.Connected &&
             (msg.Contains("reconnecting", StringComparison.OrdinalIgnoreCase) ||
              msg.Contains("connection lost", StringComparison.OrdinalIgnoreCase)))
@@ -455,7 +481,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
         if (_disposed || _userStopping || State != ConnectionState.Connected || _activeCfg?.EnableDnsLeakGuard != true)
             return;
 
-        try { _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName); }
+        try { _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName, Log); }
         catch { }
     }
 
@@ -465,19 +491,28 @@ public sealed partial class TunnelOrchestrator : IDisposable
         StopWatchdog();
         HookNetworkChange(false);
 
-        await Task.Run(() =>
+        if (_disposed) return;
+        await _opLock.WaitAsync();
+        try
         {
-            StopCoresOnly();
-            EnsureCacheClean(logAlways: false);
-        });
+            await Task.Run(() =>
+            {
+                StopCoresOnly();
+                EnsureCacheClean(logAlways: false);
+            });
 
-        ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
-        ReportProgress(0, "Disconnected");
+            ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
+            ReportProgress(0, "Disconnected");
 
-        if (State != ConnectionState.Disconnected)
+            if (State != ConnectionState.Disconnected)
+            {
+                SetState(ConnectionState.Disconnected);
+                Log("Disconnected (gateway cache cleared).");
+            }
+        }
+        finally
         {
-            SetState(ConnectionState.Disconnected);
-            Log("Disconnected (gateway cache cleared).");
+            _opLock.Release();
         }
     }
 
@@ -801,5 +836,6 @@ public sealed partial class TunnelOrchestrator : IDisposable
         _disposed = true;
         Disconnect();
         _supervisor.Dispose();
+        _opLock.Dispose();
     }
 }
