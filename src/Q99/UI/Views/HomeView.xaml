@@ -107,13 +107,10 @@
 
             <StackPanel x:Name="ProgressPanel" Width="250" Margin="0,14,0,0">
                 <ProgressBar x:Name="PrgConnect"
-                             Height="6"
+                             Style="{StaticResource RoundedProgressBar}"
                              Minimum="0"
                              Maximum="100"
-                             Value="0"
-                             Foreground="{DynamicResource AccentBrush}"
-                             Background="{DynamicResource TrackBrush}"
-                             BorderThickness="0"/>
+                             Value="0"/>
                 <TextBlock x:Name="TxtStage"
                            Text="Ready"
                            FontSize="12"
@@ -132,9 +129,12 @@
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
             </StackPanel>
 
-            <!-- Larger Exit IP Pill (shown when Connected) -->
+            <!-- Clickable Exit IP Pill (shown when Connected) -->
             <Border x:Name="ExitIpBadge"
                     Visibility="Collapsed"
+                    Cursor="Hand"
+                    ToolTip="Click to copy exit IP"
+                    MouseLeftButtonUp="ExitIpBadge_MouseLeftButtonUp"
                     HorizontalAlignment="Center"
                     Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
@@ -223,3 +223,24 @@
         </Grid>
     </Grid>
 </UserControl>
+
+و متد زیر را داخل HomeView.xaml.cs اضافه کنید:
+
+    private async void ExitIpBadge_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        string current = TxtExitIp.Text;
+        if (string.IsNullOrWhiteSpace(current) || current == "Resolving IP..." || current == "IP unavailable")
+            return;
+
+        int dotIdx = current.IndexOf(" ·", StringComparison.Ordinal);
+        string cleanIp = (dotIdx > 0 ? current[..dotIdx] : current).Trim();
+        try
+        {
+            Clipboard.SetText(cleanIp);
+            TxtExitIp.Text = $"Copied: {cleanIp}";
+            await Task.Delay(1400);
+            if (_orchestrator.State == ConnectionState.Connected && TxtExitIp.Text == $"Copied: {cleanIp}")
+                TxtExitIp.Text = current;
+        }
+        catch { }
+    }
