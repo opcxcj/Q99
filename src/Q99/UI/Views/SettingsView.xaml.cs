@@ -3,11 +3,14 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Q99.Models;
 using Q99.Services.Config;
 using Q99.Services.Cores;
+using Q99.UI.Themes;
 
 namespace Q99.UI.Views;
 
@@ -17,6 +20,12 @@ public partial class SettingsView : UserControl
     {
         public override string ToString() => Label;
     }
+
+    private sealed record ThemeTileRefs(
+        AppThemePreset Preset,
+        Q99Palette Palette,
+        Border Frame,
+        TextBlock TitleLabel);
 
     private static readonly CountryOption[] PsiphonCountries =
     {
@@ -103,9 +112,12 @@ public partial class SettingsView : UserControl
     private readonly Action _onThemeChanged;
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _saveDebounceTimer;
+    private readonly List<ThemeTileRefs> _themeTiles = new();
 
     private bool _loading = true;
     private bool _logsDirty = true;
+    private volatile bool _uiVisible;
+    private int _logDispatchQueued;
     private bool _settingsDirty;
     private bool _liveVersionsLoaded;
 
@@ -123,6 +135,8 @@ public partial class SettingsView : UserControl
 
         CmbPsiphonRegion.ItemsSource = PsiphonCountries;
         CmbTorExitCountry.ItemsSource = TorExitCountries;
+
+        BuildThemeTiles();
 
         _logTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -146,6 +160,7 @@ public partial class SettingsView : UserControl
 
         IsVisibleChanged += (_, _) =>
         {
+            _uiVisible = IsVisible;
             if (IsVisible)
             {
                 if (_logsDirty) RefreshLogs();
@@ -157,12 +172,14 @@ public partial class SettingsView : UserControl
             }
             else
             {
+                _logTimer.Stop();
                 FlushSave();
             }
         };
 
         Unloaded += (_, _) =>
         {
+            _uiVisible = false;
             _logTimer.Stop();
             FlushSave();
         };
@@ -173,6 +190,119 @@ public partial class SettingsView : UserControl
     }
 
     public void FlushPendingSave() => FlushSave();
+
+    public void RefreshThemeSelection() => HighlightSelectedThemeTile();
+
+    private void BuildThemeTiles()
+    {
+        ThemeTilesGrid.Children.Clear();
+        _themeTiles.Clear();
+
+        foreach (AppThemePreset preset in Enum.GetValues<AppThemePreset>())
+        {
+            var palette = ThemeManager.GetPalette(preset);
+            var surfaceBrush = ThemeManager.CreateFrozenBrush(palette.Surface);
+            var secondaryBrush = ThemeManager.CreateFrozenBrush(palette.TextSecondary);
+
+            var frame = new Border
+            {
+                Height = 66,
+                Margin = new Thickness(4),
+                CornerRadius = new CornerRadius(10),
+                ClipToBounds = true,
+                Cursor = Cursors.Hand
+            };
+
+            var rootGrid = new Grid();
+
+            var bgGrad = new Border
+            {
+                Background = ThemeManager.BuildGradientBrush(palette),
+                CornerRadius = new CornerRadius(8)
+            };
+            var bgTex = new Rectangle
+            {
+                Fill = ThemeManager.BuildTextureBrush(palette),
+                IsHitTestVisible = false,
+                RadiusX = 8,
+                RadiusY = 8
+            };
+
+            var badge = new Border
+            {
+                Background = surfaceBrush,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1, 5, 1),
+                Margin = new Thickness(5),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new TextBlock
+                {
+                    Text = preset.IsDark() ? "Dark" : "Light",
+                    FontSize = 8,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = secondaryBrush
+                }
+            };
+
+            var titleLabel = new TextBlock
+            {
+                Text = preset.GetTitle(),
+                FontSize = 9.5,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            var footer = new Border
+            {
+                Background = surfaceBrush,
+                Padding = new Thickness(6, 4, 6, 4),
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Child = titleLabel
+            };
+
+            rootGrid.Children.Add(bgGrad);
+            rootGrid.Children.Add(bgTex);
+            rootGrid.Children.Add(badge);
+            rootGrid.Children.Add(footer);
+
+            frame.Child = rootGrid;
+            frame.MouseLeftButtonUp += (_, _) => OnThemeTileClicked(preset);
+
+            _themeTiles.Add(new ThemeTileRefs(preset, palette, frame, titleLabel));
+            ThemeTilesGrid.Children.Add(frame);
+        }
+
+        HighlightSelectedThemeTile();
+    }
+
+    private void OnThemeTileClicked(AppThemePreset preset)
+    {
+        _settings.ThemePreset = preset;
+        if (preset.IsDark())
+            _settings.LastDarkTheme = preset;
+        else
+            _settings.LastLightTheme = preset;
+
+        _onThemeChanged();
+    }
+
+    private void HighlightSelectedThemeTile()
+    {
+        var res = Application.Current.Resources;
+        var activeAccent = (Brush)res["AccentBrush"];
+        var activeBorder = (Brush)res["BorderBrush"];
+
+        foreach (var tile in _themeTiles)
+        {
+            bool selected = tile.Preset == _settings.ThemePreset;
+            tile.Frame.BorderBrush = selected ? activeAccent : activeBorder;
+            tile.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
+            tile.TitleLabel.FontWeight = selected ? FontWeights.Bold : FontWeights.SemiBold;
+            tile.TitleLabel.Foreground = selected
+                ? ThemeManager.CreateFrozenBrush(tile.Palette.Accent)
+                : ThemeManager.CreateFrozenBrush(tile.Palette.TextPrimary);
+        }
+    }
 
     private async Task LoadLiveAboutVersionsAsync()
     {
@@ -208,15 +338,6 @@ public partial class SettingsView : UserControl
         }
     }
 
-    public void SyncThemeSelection()
-    {
-        _loading = true;
-        ChkDarkMode.IsChecked = _settings.IsDarkMode;
-        UpdatePaletteVisibility();
-        HighlightSelectedColorButtons();
-        _loading = false;
-    }
-
     public void ScrollToLogs()
     {
         RefreshLogs();
@@ -242,22 +363,25 @@ public partial class SettingsView : UserControl
     private void OnLogsUpdated()
     {
         _logsDirty = true;
-        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (!_uiVisible || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        if (Interlocked.CompareExchange(ref _logDispatchQueued, 1, 0) != 0)
+            return;
 
         Dispatcher.BeginInvoke(() =>
         {
-            if (IsVisible && !_logTimer.IsEnabled)
+            Interlocked.Exchange(ref _logDispatchQueued, 0);
+            if (_uiVisible && _logsDirty && !_logTimer.IsEnabled)
                 _logTimer.Start();
-        });
+        }, DispatcherPriority.Background);
     }
 
     private void LoadFromSettings()
     {
         _loading = true;
 
-        ChkDarkMode.IsChecked = _settings.IsDarkMode;
-        UpdatePaletteVisibility();
-        HighlightSelectedColorButtons();
+        HighlightSelectedThemeTile();
 
         CmbCoreMode.SelectedIndex = Math.Clamp((int)_settings.Mode, 0, CmbCoreMode.Items.Count - 1);
         CmbAetherProto.SelectedIndex = Math.Clamp((int)_settings.AetherProto, 0, CmbAetherProto.Items.Count - 1);
@@ -339,71 +463,11 @@ public partial class SettingsView : UserControl
         _loading = false;
     }
 
-    private void OnThemeControlChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        _settings.IsDarkMode = ChkDarkMode.IsChecked == true;
-        UpdatePaletteVisibility();
-        _onThemeChanged();
-        HighlightSelectedColorButtons();
-    }
-
-    private void BtnLightColor_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<AppColorTheme>(tag, out var theme))
-        {
-            _settings.ColorTheme = theme;
-            _onThemeChanged();
-            HighlightSelectedColorButtons();
-        }
-    }
-
-    private void BtnDarkColor_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<DarkAppColorTheme>(tag, out var theme))
-        {
-            _settings.DarkColorTheme = theme;
-            _onThemeChanged();
-            HighlightSelectedColorButtons();
-        }
-    }
-
-    private void UpdatePaletteVisibility()
-    {
-        LightPalettePanel.Visibility = _settings.IsDarkMode ? Visibility.Collapsed : Visibility.Visible;
-        DarkPalettePanel.Visibility = _settings.IsDarkMode ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void UpdateCustomBridgeVisibility()
     {
         PanelCustomBridges.Visibility = CmbTorBridge.SelectedIndex == (int)TorBridgeType.Custom
             ? Visibility.Visible
             : Visibility.Collapsed;
-    }
-
-    private void HighlightSelectedColorButtons()
-    {
-        var res = Application.Current.Resources;
-        var accent = (Brush)res["AccentBrush"];
-        var accentSoft = (Brush)res["AccentSoftBrush"];
-        var surfaceAlt = (Brush)res["SurfaceAltBrush"];
-        var border = (Brush)res["BorderBrush"];
-
-        Button[] lightButtons = { BtnThemeOcean, BtnThemeEmerald, BtnThemeViolet, BtnThemeAmber, BtnThemeCrimson };
-        foreach (var btn in lightButtons)
-        {
-            bool selected = string.Equals(btn.Tag?.ToString(), _settings.ColorTheme.ToString(), StringComparison.Ordinal);
-            btn.BorderBrush = selected ? accent : border;
-            btn.Background = selected ? accentSoft : surfaceAlt;
-        }
-
-        Button[] darkButtons = { BtnDarkWhite, BtnDarkCyan, BtnDarkMint, BtnDarkViolet, BtnDarkGold, BtnDarkRose };
-        foreach (var btn in darkButtons)
-        {
-            bool selected = string.Equals(btn.Tag?.ToString(), _settings.DarkColorTheme.ToString(), StringComparison.Ordinal);
-            btn.BorderBrush = selected ? accent : border;
-            btn.Background = selected ? accentSoft : surfaceAlt;
-        }
     }
 
     private void OnAnyChanged(object sender, RoutedEventArgs e)
@@ -512,7 +576,8 @@ public partial class SettingsView : UserControl
     private void RefreshLogs()
     {
         _logsDirty = false;
-        TxtLogs.Text = _orchestrator.GetLogsSnapshot();
+        string snap = _orchestrator.GetLogsSnapshot();
+        TxtLogs.Text = string.IsNullOrEmpty(snap) ? "No logs yet." : snap;
         TxtLogs.ScrollToEnd();
     }
 
@@ -538,9 +603,17 @@ public partial class SettingsView : UserControl
             MessageBoxImage.Information);
     }
 
+    private void BtnClearLogs_Click(object sender, RoutedEventArgs e)
+    {
+        _orchestrator.ClearLogs();
+        RefreshLogs();
+    }
+
     private void BtnCopyLogs_Click(object sender, RoutedEventArgs e)
     {
-        Clipboard.SetText(_orchestrator.GetLogsSnapshot());
+        string snap = _orchestrator.GetLogsSnapshot();
+        if (!string.IsNullOrEmpty(snap))
+            Clipboard.SetText(snap);
     }
 
     private static int FindCountryIndex(CountryOption[] list, string? code)
@@ -563,3 +636,16 @@ public partial class SettingsView : UserControl
     private static int ParsePositiveInt(string? text, int fallback) =>
         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0 ? n : fallback;
 }
+
+(نکته: متد ClearLogs() زیر را هم در TunnelOrchestrator.cs کنار GetLogsSnapshot()
+اضافه کنید):
+
+    public void ClearLogs()
+    {
+        lock (_logLock)
+        {
+            _logs.Clear();
+            _recentErrors.Clear();
+        }
+        LogsUpdated?.Invoke();
+    }
