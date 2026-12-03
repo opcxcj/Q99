@@ -19,13 +19,17 @@ public sealed class StatsMonitor : IDisposable
 
     private NetworkInterface? _cachedNic;
     private int _activeSocksPort = 1819;
+    private long _accumulatedRx;
+    private long _accumulatedTx;
     private long _baseRx;
     private long _baseTx;
     private long _prevRx;
     private long _prevTx;
     private bool _baselineSet;
+    private volatile bool _resetSpeedSample;
     private int? _lastPingMs;
     private int _pingInFlight;
+    private int _sessionId;
     private volatile bool _running;
     private volatile bool _uiVisible = true;
     private bool _disposed;
@@ -49,7 +53,11 @@ public sealed class StatsMonitor : IDisposable
         if (visible)
         {
             if (_loopCts == null)
+            {
+                // جلوگیری از پرش کاذب سرعت بعد از بازگردانی پنجره از Tray
+                _resetSpeedSample = true;
                 StartStatsLoop();
+            }
         }
         else
         {
@@ -61,6 +69,69 @@ public sealed class StatsMonitor : IDisposable
     {
         if (_disposed) return;
         Stop();
+        StartInternal(tunInterfaceName, activeSocksPort);
+    }
+
+    public void PauseForReconnect()
+    {
+        if (_disposed) return;
+
+        if (_baselineSet)
+        {
+            _accumulatedRx += Math.Max(0, _prevRx - _baseRx);
+            _accumulatedTx += Math.Max(0, _prevTx - _baseTx);
+            _baseRx = _prevRx;
+            _baseTx = _prevTx;
+        }
+
+        _running = false;
+        StopStatsLoop();
+        CancelIpFetch();
+
+        Interlocked.Increment(ref _sessionId);
+        Interlocked.Exchange(ref _pingInFlight, 0);
+        _lastPingMs = null;
+        _cachedNic = null;
+        _baselineSet = false;
+        _resetSpeedSample = false;
+
+        StatsUpdated?.Invoke(new TrafficStats(0, 0, _accumulatedRx, _accumulatedTx, null));
+        ExitAddressUpdated?.Invoke(null);
+    }
+
+    public void ResumeAfterReconnect(string? tunInterfaceName = null, int activeSocksPort = 1819)
+    {
+        if (_disposed) return;
+        StartInternal(tunInterfaceName, activeSocksPort);
+    }
+
+    public void Stop()
+    {
+        _running = false;
+        StopStatsLoop();
+        CancelIpFetch();
+
+        Interlocked.Increment(ref _sessionId);
+        Interlocked.Exchange(ref _pingInFlight, 0);
+        _cachedNic = null;
+        _accumulatedRx = 0;
+        _accumulatedTx = 0;
+        _baseRx = 0;
+        _baseTx = 0;
+        _prevRx = 0;
+        _prevTx = 0;
+        _baselineSet = false;
+        _resetSpeedSample = false;
+        _lastPingMs = null;
+
+        StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
+        ExitAddressUpdated?.Invoke(null);
+    }
+
+    private void StartInternal(string? tunInterfaceName, int activeSocksPort)
+    {
+        StopStatsLoop();
+        CancelIpFetch();
 
         if (!string.IsNullOrWhiteSpace(tunInterfaceName))
             _tunName = tunInterfaceName;
@@ -68,8 +139,11 @@ public sealed class StatsMonitor : IDisposable
         _activeSocksPort = activeSocksPort;
         EnsureProxyHttpClient(activeSocksPort);
 
+        int session = Interlocked.Increment(ref _sessionId);
+        Interlocked.Exchange(ref _pingInFlight, 0);
         _cachedNic = null;
         _baselineSet = false;
+        _resetSpeedSample = false;
         _lastPingMs = null;
         _running = true;
 
@@ -80,25 +154,17 @@ public sealed class StatsMonitor : IDisposable
 
         var ipCts = new CancellationTokenSource();
         _ipCts = ipCts;
-        _ = FetchExitAddressAsync(ipCts.Token);
+        _ = FetchExitAddressAsync(session, ipCts.Token);
     }
 
-    public void Stop()
+    private void CancelIpFetch()
     {
-        _running = false;
-        StopStatsLoop();
-
         var ipCts = Interlocked.Exchange(ref _ipCts, null);
         if (ipCts != null)
         {
             try { ipCts.Cancel(); } catch { }
             ipCts.Dispose();
         }
-
-        _cachedNic = null;
-        _baselineSet = false;
-        StatsUpdated?.Invoke(new TrafficStats(0, 0, 0, 0, null));
-        ExitAddressUpdated?.Invoke(null);
     }
 
     private void StartStatsLoop()
@@ -106,7 +172,8 @@ public sealed class StatsMonitor : IDisposable
         StopStatsLoop();
         var cts = new CancellationTokenSource();
         _loopCts = cts;
-        _ = RunLoopAsync(cts.Token);
+        int session = Volatile.Read(ref _sessionId);
+        _ = RunLoopAsync(session, cts.Token);
     }
 
     private void StopStatsLoop()
@@ -128,7 +195,8 @@ public sealed class StatsMonitor : IDisposable
         var handler = new SocketsHttpHandler
         {
             UseProxy = true,
-            Proxy = new WebProxy($"socks5://127.0.0.1:{socksPort}"),
+            // استفاده از socks5h تا DNS از طریق خود تونل Resolve شود نه سیستم لوکال
+            Proxy = new WebProxy($"socks5h://127.0.0.1:{socksPort}"),
             PooledConnectionLifetime = TimeSpan.FromSeconds(25),
             MaxConnectionsPerServer = 2
         };
@@ -137,20 +205,20 @@ public sealed class StatsMonitor : IDisposable
         old?.Dispose();
     }
 
-    private async Task RunLoopAsync(CancellationToken ct)
+    private async Task RunLoopAsync(int session, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         int tick = 0;
 
         try
         {
-            while (await timer.WaitForNextTickAsync(ct) && _running && _uiVisible)
+            while (await timer.WaitForNextTickAsync(ct) && _running && _uiVisible && Volatile.Read(ref _sessionId) == session)
             {
                 var nic = ResolveTunInterface();
                 double downSpeed = 0;
                 double upSpeed = 0;
-                long totalRx = 0;
-                long totalTx = 0;
+                long totalRx = _accumulatedRx;
+                long totalTx = _accumulatedTx;
 
                 if (nic != null)
                 {
@@ -165,6 +233,19 @@ public sealed class StatsMonitor : IDisposable
                             _baseRx = _prevRx = rx;
                             _baseTx = _prevTx = tx;
                             _baselineSet = true;
+                            _resetSpeedSample = false;
+                            totalRx = _accumulatedRx;
+                            totalTx = _accumulatedTx;
+                        }
+                        else if (_resetSpeedSample)
+                        {
+                            _prevRx = rx;
+                            _prevTx = tx;
+                            _resetSpeedSample = false;
+                            downSpeed = 0;
+                            upSpeed = 0;
+                            totalRx = _accumulatedRx + Math.Max(0, rx - _baseRx);
+                            totalTx = _accumulatedTx + Math.Max(0, tx - _baseTx);
                         }
                         else
                         {
@@ -172,12 +253,12 @@ public sealed class StatsMonitor : IDisposable
                             upSpeed = Math.Max(0, tx - _prevTx);
                             _prevRx = rx;
                             _prevTx = tx;
-                            totalRx = Math.Max(0, rx - _baseRx);
-                            totalTx = Math.Max(0, tx - _baseTx);
+                            totalRx = _accumulatedRx + Math.Max(0, rx - _baseRx);
+                            totalTx = _accumulatedTx + Math.Max(0, tx - _baseTx);
                         }
 
                         if (tick % 5 == 0 && _isTunnelConnected() && Interlocked.CompareExchange(ref _pingInFlight, 1, 0) == 0)
-                            _ = UpdatePingAsync(ct);
+                            _ = UpdatePingAsync(session, ct);
                     }
                     catch
                     {
@@ -192,17 +273,20 @@ public sealed class StatsMonitor : IDisposable
         catch (OperationCanceledException) { }
     }
 
-    private async Task FetchExitAddressAsync(CancellationToken ct)
+    private async Task FetchExitAddressAsync(int session, CancellationToken ct)
     {
         for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
         {
+            if (Volatile.Read(ref _sessionId) != session)
+                return;
+
             if (attempt > 0)
             {
                 try { await Task.Delay(2000, ct); }
                 catch (OperationCanceledException) { return; }
             }
 
-            if (!_isTunnelConnected())
+            if (!_isTunnelConnected() || Volatile.Read(ref _sessionId) != session)
                 continue;
 
             string? info = await TryFetchFromCloudflareTraceAsync(ct)
@@ -211,13 +295,13 @@ public sealed class StatsMonitor : IDisposable
 
             if (!string.IsNullOrEmpty(info))
             {
-                if (!ct.IsCancellationRequested && _isTunnelConnected())
+                if (!ct.IsCancellationRequested && _isTunnelConnected() && Volatile.Read(ref _sessionId) == session)
                     ExitAddressUpdated?.Invoke(info);
                 return;
             }
         }
 
-        if (!ct.IsCancellationRequested && _isTunnelConnected())
+        if (!ct.IsCancellationRequested && _isTunnelConnected() && Volatile.Read(ref _sessionId) == session)
             ExitAddressUpdated?.Invoke("IP unavailable");
     }
 
@@ -321,29 +405,34 @@ public sealed class StatsMonitor : IDisposable
         return idx == 0 ? $"{val:0} {units[idx]}" : $"{val:0.0} {units[idx]}";
     }
 
-    private async Task UpdatePingAsync(CancellationToken ct)
+    private async Task UpdatePingAsync(int session, CancellationToken ct)
     {
         try
         {
             var http = _http;
-            if (http == null || !_isTunnelConnected() || !_uiVisible)
+            if (http == null || !_isTunnelConnected() || !_uiVisible || Volatile.Read(ref _sessionId) != session)
             {
-                _lastPingMs = null;
+                if (Volatile.Read(ref _sessionId) == session)
+                    _lastPingMs = null;
                 return;
             }
 
             var sw = Stopwatch.StartNew();
-            using var resp = await http.GetAsync("http://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await http.GetAsync("https://cp.cloudflare.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
             sw.Stop();
-            _lastPingMs = resp.IsSuccessStatusCode ? (int)sw.ElapsedMilliseconds : null;
+
+            if (Volatile.Read(ref _sessionId) == session)
+                _lastPingMs = resp.IsSuccessStatusCode ? (int)sw.ElapsedMilliseconds : null;
         }
         catch
         {
-            _lastPingMs = null;
+            if (Volatile.Read(ref _sessionId) == session)
+                _lastPingMs = null;
         }
         finally
         {
-            Interlocked.Exchange(ref _pingInFlight, 0);
+            if (Volatile.Read(ref _sessionId) == session)
+                Interlocked.Exchange(ref _pingInFlight, 0);
         }
     }
 
