@@ -17,6 +17,8 @@ public partial class HomeView : UserControl
     private DateTime? _connectedSinceUtc;
     private int _currentPercent;
     private bool _wasReconnecting;
+    private bool _isDisconnecting;
+    private bool _userCancelled;
 
     public HomeView(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats, Action openSettingsLogs)
     {
@@ -55,7 +57,7 @@ public partial class HomeView : UserControl
             if (state == ConnectionState.Reconnecting)
             {
                 _wasReconnecting = true;
-                _stats.Stop();
+                _stats.PauseForReconnect();
             }
             else if (state == ConnectionState.Connected)
             {
@@ -64,7 +66,7 @@ public partial class HomeView : UserControl
                 {
                     _wasReconnecting = false;
                     TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
-                    _stats.Start(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
+                    _stats.ResumeAfterReconnect(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
                 }
             }
             else if (state == ConnectionState.Disconnected)
@@ -84,6 +86,7 @@ public partial class HomeView : UserControl
         Dispatcher.BeginInvoke(() =>
         {
             _connectedSinceUtc = null;
+            _userCancelled = false;
             TxtErrorMessage.Text = message;
             ErrorBanner.Visibility = Visibility.Visible;
             TxtStage.Text = "Connection lost";
@@ -99,7 +102,8 @@ public partial class HomeView : UserControl
         {
             _currentPercent = progress.Percent;
             PrgConnect.Value = progress.Percent;
-            TxtStage.Text = progress.Stage;
+            if (!(_userCancelled && _orchestrator.State == ConnectionState.Disconnected))
+                TxtStage.Text = progress.Stage;
             UpdateProgressArc(progress.Percent);
         });
     }
@@ -139,26 +143,34 @@ public partial class HomeView : UserControl
 
     private async void BtnConnect_Click(object sender, RoutedEventArgs e)
     {
+        if (_isDisconnecting) return;
+
         if (_orchestrator.State == ConnectionState.Disconnected)
         {
+            _userCancelled = false;
             ErrorBanner.Visibility = Visibility.Collapsed;
             DisposeConnectCts();
             _connectCts = new CancellationTokenSource();
             try
             {
                 await _orchestrator.ConnectAsync(_settings, _connectCts.Token);
-                _connectedSinceUtc = DateTime.UtcNow;
-                TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
-                _stats.Start(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
+                if (_orchestrator.State == ConnectionState.Connected)
+                {
+                    _connectedSinceUtc = DateTime.UtcNow;
+                    TxtTunBadge.Text = $"TUN: {_orchestrator.ActiveTunInterfaceName}";
+                    _stats.Start(_orchestrator.ActiveTunInterfaceName, _orchestrator.ActiveSocksPort);
+                }
             }
             catch (OperationCanceledException)
             {
                 _connectedSinceUtc = null;
+                _userCancelled = true;
                 TxtStage.Text = "Connection cancelled.";
             }
             catch (Exception ex)
             {
                 _connectedSinceUtc = null;
+                _userCancelled = false;
                 TxtErrorMessage.Text = ex.Message;
                 ErrorBanner.Visibility = Visibility.Visible;
                 TxtStage.Text = "Failed to connect";
@@ -168,11 +180,25 @@ public partial class HomeView : UserControl
         }
         else
         {
-            try { _connectCts?.Cancel(); } catch { }
-            DisposeConnectCts();
-            _connectedSinceUtc = null;
-            _stats.Stop();
-            await _orchestrator.DisconnectAsync();
+            _isDisconnecting = true;
+            try
+            {
+                bool wasConnecting = _orchestrator.State == ConnectionState.Connecting;
+                _userCancelled = wasConnecting;
+
+                try { _connectCts?.Cancel(); } catch { }
+                DisposeConnectCts();
+                _connectedSinceUtc = null;
+                _stats.Stop();
+                await _orchestrator.DisconnectAsync();
+
+                if (wasConnecting)
+                    TxtStage.Text = "Connection cancelled.";
+            }
+            finally
+            {
+                _isDisconnecting = false;
+            }
         }
     }
 
@@ -212,7 +238,7 @@ public partial class HomeView : UserControl
                 _currentPercent = 0;
                 PrgConnect.Value = 0;
                 UpdateProgressArc(0);
-                if (ErrorBanner.Visibility != Visibility.Visible && TxtStage.Text != "Connection cancelled.")
+                if (ErrorBanner.Visibility != Visibility.Visible && !_userCancelled && TxtStage.Text != "Connection cancelled.")
                     TxtStage.Text = "Ready";
                 break;
 
@@ -290,7 +316,9 @@ public partial class HomeView : UserControl
 
         if (percent >= 100)
         {
-            ProgressArc.Data = new EllipseGeometry(new Point(cx, cy), radius, radius);
+            var full = new EllipseGeometry(new Point(cx, cy), radius, radius);
+            full.Freeze();
+            ProgressArc.Data = full;
             return;
         }
 
