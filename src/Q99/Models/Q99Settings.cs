@@ -42,30 +42,71 @@ public enum PsiphonMode
     Direct
 }
 
-public enum AppColorTheme
+public enum ThemeTexture
 {
-    OceanBlue,
-    Emerald,
-    Violet,
-    Amber,
-    Crimson
+    None,
+    LedMatrix,
+    FlutedGlass,
+    HexDots,
+    Engraving,
+    TriangleDots
 }
 
-public enum DarkAppColorTheme
+public enum AppThemePreset
 {
-    PureWhite,
-    ElectricCyan,
-    NeonMint,
-    SoftViolet,
-    WarmGold,
-    CoralRose
+    ClassicLight,
+    ClassicDark,
+    AuroraField,
+    KelpForest,
+    SageHorizon,
+    MossLight,
+    YuzuGrove,
+    MidnightOcean,
+    CrimsonDusk
+}
+
+public static class AppThemePresetExtensions
+{
+    public static string GetTitle(this AppThemePreset preset) => preset switch
+    {
+        AppThemePreset.ClassicLight => "Classic Light",
+        AppThemePreset.ClassicDark => "Classic Dark",
+        AppThemePreset.AuroraField => "Aurora Field",
+        AppThemePreset.KelpForest => "Kelp Forest",
+        AppThemePreset.SageHorizon => "Sage Horizon",
+        AppThemePreset.MossLight => "Moss Light",
+        AppThemePreset.YuzuGrove => "Yuzu Grove",
+        AppThemePreset.MidnightOcean => "Midnight",
+        AppThemePreset.CrimsonDusk => "Crimson Dusk",
+        _ => "Classic Light"
+    };
+
+    public static bool IsDark(this AppThemePreset preset) => preset switch
+    {
+        AppThemePreset.ClassicLight => false,
+        AppThemePreset.MossLight => false,
+        AppThemePreset.YuzuGrove => false,
+        _ => true
+    };
+
+    public static ThemeTexture GetTexture(this AppThemePreset preset) => preset switch
+    {
+        AppThemePreset.AuroraField => ThemeTexture.LedMatrix,
+        AppThemePreset.KelpForest => ThemeTexture.FlutedGlass,
+        AppThemePreset.SageHorizon => ThemeTexture.HexDots,
+        AppThemePreset.MossLight => ThemeTexture.Engraving,
+        AppThemePreset.YuzuGrove => ThemeTexture.TriangleDots,
+        AppThemePreset.MidnightOcean => ThemeTexture.Engraving,
+        AppThemePreset.CrimsonDusk => ThemeTexture.FlutedGlass,
+        _ => ThemeTexture.None
+    };
 }
 
 public sealed class Q99Settings
 {
-    public bool IsDarkMode { get; set; } = false;
-    public AppColorTheme ColorTheme { get; set; } = AppColorTheme.OceanBlue;
-    public DarkAppColorTheme DarkColorTheme { get; set; } = DarkAppColorTheme.PureWhite;
+    public AppThemePreset ThemePreset { get; set; } = AppThemePreset.ClassicLight;
+    public AppThemePreset LastLightTheme { get; set; } = AppThemePreset.MossLight;
+    public AppThemePreset LastDarkTheme { get; set; } = AppThemePreset.AuroraField;
 
     // Mode & Ports
     public CoreMode Mode { get; set; } = CoreMode.AetherOnly;
