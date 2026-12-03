@@ -22,19 +22,22 @@ public sealed partial class TunnelOrchestrator : IDisposable
     private readonly Queue<string> _logs = new(MaxLogLines + 1);
     private readonly Queue<string> _recentErrors = new(8);
     private readonly object _logLock = new();
+    private readonly object _ctsLock = new();
     private readonly Task _initialCleanupTask;
 
+    private CancellationTokenSource? _opCts;
     private CancellationTokenSource? _watchdogCts;
     private Q99Settings? _activeCfg;
     private Process? _activeAether;
     private Process? _activeTor;
     private Process? _activeSingBox;
     private volatile bool _torBootstrapped;
+    private volatile bool _leakGuardActive;
     private bool _networkHooked;
     private long _lastNetworkRefreshTick;
     private volatile bool _userStopping;
     private volatile int _stateValue = (int)ConnectionState.Disconnected;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public string ActiveTunInterfaceName { get; private set; } = SingBoxConfigBuilder.TunInterfaceName;
     public int ActiveSocksPort { get; private set; } = 1819;
@@ -69,23 +72,24 @@ public sealed partial class TunnelOrchestrator : IDisposable
         await _opLock.WaitAsync(ct);
         try
         {
-            if (State != ConnectionState.Disconnected) return;
+            if (State != ConnectionState.Disconnected || _disposed) return;
 
             _userStopping = false;
             _activeCfg = cfg;
             ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
             lock (_logLock) _recentErrors.Clear();
 
+            var opCts = ResetOpCts(ct);
             SetState(ConnectionState.Connecting);
             try
             {
-                await ConnectInternalAsync(cfg, isAutoReconnect: false, ct);
+                await ConnectInternalAsync(cfg, isAutoReconnect: false, opCts.Token);
             }
             catch
             {
                 await Task.Run(() =>
                 {
-                    StopCoresOnly();
+                    StopCoresOnly(keepLeakGuard: false);
                     EnsureCacheClean(logAlways: false);
                 });
                 ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
@@ -107,10 +111,14 @@ public sealed partial class TunnelOrchestrator : IDisposable
         try
         {
             ValidateRequiredBinaries(cfg);
-            EnsureCacheClean(logAlways: !isAutoReconnect);
+            EnsureCacheClean(logAlways: !isAutoReconnect, keepSingBoxConfig: isAutoReconnect);
 
             int finalSocksPort;
-            bool isTcpOnly = cfg.Mode is CoreMode.TorOnly or CoreMode.WarpThenTor;
+            // Tor و Psiphon (در حالت‌های زنجیره‌ای) از UDP روی SOCKS5 پشتیبانی نمی‌کنند
+            bool isTcpOnly = cfg.Mode is CoreMode.TorOnly
+                                      or CoreMode.WarpThenTor
+                                      or CoreMode.TorThenPsiphon
+                                      or CoreMode.ChainedAetherFirst;
 
             if (cfg.Mode == CoreMode.TorOnly)
             {
@@ -131,28 +139,56 @@ public sealed partial class TunnelOrchestrator : IDisposable
                 finalSocksPort = await StartAndVerifyAetherAsync(cfg, minProgress: 20, maxProgress: 82, upstreamOverride: null, ct);
             }
 
+            bool canReuseSingBox = isAutoReconnect &&
+                                   _activeSingBox != null &&
+                                   IsProcessRunning(_activeSingBox) &&
+                                   finalSocksPort == ActiveSocksPort;
+
             ActiveSocksPort = finalSocksPort;
 
             if (cfg.EnableDnsLeakGuard)
             {
-                ReportProgress(85, "Applying DNS leak firewall guard...");
-                Log("Applying DNS leak firewall guard...");
-                _leakGuard.EnableDnsLeakBlock(SingBoxConfigBuilder.TunInterfaceName, Log);
+                if (!_leakGuardActive || !canReuseSingBox)
+                {
+                    ReportProgress(85, "Applying DNS leak firewall guard...");
+                    Log("Applying DNS leak firewall guard...");
+                    _leakGuard.EnableDnsLeakBlock(ActiveTunInterfaceName, Log);
+                    _leakGuardActive = true;
+                }
                 HookNetworkChange(true);
             }
 
-            ReportProgress(88, "Preparing TUN adapter...");
-            WintunCleanup.RemoveStaleQ99Adapters(Log);
+            if (canReuseSingBox)
+            {
+                Log($"Kept active TUN kill-switch ({ActiveTunInterfaceName}) during reconnect.");
+            }
+            else
+            {
+                if (_activeSingBox != null)
+                {
+                    _supervisor.StopProcess(_activeSingBox);
+                    _activeSingBox = null;
+                }
 
-            Process primaryCarrier = cfg.Mode == CoreMode.TorThenPsiphon
-                ? _activeAether!
-                : (_activeTor ?? _activeAether!);
+                ReportProgress(88, "Preparing TUN adapter...");
+                WintunCleanup.RemoveStaleQ99Adapters(Log);
 
-            var (tunName, sbProc) = await StartSingBoxWithTunFallbackAsync(
-                cfg, primaryCarrier, finalSocksPort, isTcpOnly, ct);
+                Process primaryCarrier = cfg.Mode == CoreMode.TorThenPsiphon
+                    ? _activeAether!
+                    : (_activeTor ?? _activeAether!);
 
-            ActiveTunInterfaceName = tunName;
-            _activeSingBox = sbProc;
+                var (tunName, sbProc) = await StartSingBoxWithTunFallbackAsync(
+                    cfg, primaryCarrier, finalSocksPort, isTcpOnly, ct);
+
+                ActiveTunInterfaceName = tunName;
+                _activeSingBox = sbProc;
+
+                if (cfg.EnableDnsLeakGuard && !string.Equals(tunName, SingBoxConfigBuilder.TunInterfaceName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _leakGuard.EnableDnsLeakBlock(tunName, Log);
+                    _leakGuardActive = true;
+                }
+            }
 
             ReportProgress(100, "Connected");
             SetState(ConnectionState.Connected);
@@ -163,7 +199,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
         catch
         {
             if (isAutoReconnect)
-                StopCoresOnly();
+                StopCarrierCoresOnly();
             throw;
         }
     }
@@ -356,7 +392,7 @@ public sealed partial class TunnelOrchestrator : IDisposable
                         ? (_activeCfg.Mode == CoreMode.TorThenPsiphon ? "Psiphon core" : "Aether core")
                         : torDead ? "Tor core" : "sing-box TUN";
                     Log($"{who} exited unexpectedly. Attempting reconnect...");
-                    await HandleUnexpectedDropAsync(ct);
+                    _ = HandleUnexpectedDropAsync();
                     return;
                 }
             }
@@ -364,28 +400,56 @@ public sealed partial class TunnelOrchestrator : IDisposable
         catch (OperationCanceledException) { }
     }
 
-    private async Task HandleUnexpectedDropAsync(CancellationToken ct)
+    private async Task HandleUnexpectedDropAsync()
     {
         if (_userStopping || _disposed || _activeCfg == null) return;
 
+        CancellationToken reconnectCt;
+        lock (_ctsLock)
+        {
+            if (_userStopping || _disposed) return;
+            _opCts?.Dispose();
+            _opCts = new CancellationTokenSource();
+            reconnectCt = _opCts.Token;
+        }
+
         bool reconnected = false;
-        await _opLock.WaitAsync(ct);
         try
         {
-            if (_userStopping || _disposed || _activeCfg == null) return;
+            await _opLock.WaitAsync(reconnectCt);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_userStopping || _disposed || _activeCfg == null || reconnectCt.IsCancellationRequested)
+                return;
 
             SetState(ConnectionState.Reconnecting);
             ReportProgress(35, "Connection lost, reconnecting...");
 
-            for (int attempt = 1; attempt <= 2 && !ct.IsCancellationRequested && !_userStopping; attempt++)
+            for (int attempt = 1; attempt <= 2 && !reconnectCt.IsCancellationRequested && !_userStopping && !_disposed; attempt++)
             {
                 try
                 {
-                    StopCoresOnly();
-                    await Task.Delay(1500, ct);
+                    // برای حفظ Kill-Switch در طول ریکانکت، اگر sing-box هنوز فعال است آن را نمی‌بندیم
+                    // و LeakGuard را هم تا پیش از Disconnect کامل پاک نمی‌کنیم.
+                    if (_activeSingBox != null && IsProcessRunning(_activeSingBox))
+                        StopCarrierCoresOnly();
+                    else
+                        StopCoresOnly(keepLeakGuard: _activeCfg.EnableDnsLeakGuard);
+
+                    await Task.Delay(1500, reconnectCt);
 
                     ReportProgress(45, $"Reconnecting (attempt {attempt}/2)...");
-                    await ConnectInternalAsync(_activeCfg, isAutoReconnect: true, ct);
+                    await ConnectInternalAsync(_activeCfg, isAutoReconnect: true, reconnectCt);
                     reconnected = true;
                     return;
                 }
@@ -408,17 +472,36 @@ public sealed partial class TunnelOrchestrator : IDisposable
         }
     }
 
-    private void StopCoresOnly()
+    private void StopCarrierCoresOnly()
     {
-        HookNetworkChange(false);
+        var aether = Interlocked.Exchange(ref _activeAether, null);
+        var tor = Interlocked.Exchange(ref _activeTor, null);
+        _torBootstrapped = false;
+
+        _supervisor.StopProcess(aether);
+        _supervisor.StopProcess(tor);
+        CleanupRuntimeArtifacts(keepSingBoxConfig: true);
+    }
+
+    private void StopCoresOnly(bool keepLeakGuard)
+    {
+        if (!keepLeakGuard)
+        {
+            HookNetworkChange(false);
+            _leakGuardActive = false;
+        }
+
         _activeAether = null;
         _activeTor = null;
         _activeSingBox = null;
         _torBootstrapped = false;
 
         _supervisor.StopAll();
-        _leakGuard.CleanupStaleRules();
-        CleanupRuntimeArtifacts();
+
+        if (!keepLeakGuard)
+            _leakGuard.CleanupStaleRules();
+
+        CleanupRuntimeArtifacts(keepSingBoxConfig: false);
         WintunCleanup.RemoveStaleQ99Adapters();
     }
 
@@ -484,7 +567,10 @@ public sealed partial class TunnelOrchestrator : IDisposable
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
-        if (_disposed || _userStopping || State != ConnectionState.Connected || _activeCfg?.EnableDnsLeakGuard != true)
+        if (_disposed || _userStopping || !_leakGuardActive || _activeCfg?.EnableDnsLeakGuard != true)
+            return;
+
+        if (State == ConnectionState.Disconnected)
             return;
 
         long now = Environment.TickCount64;
@@ -500,16 +586,26 @@ public sealed partial class TunnelOrchestrator : IDisposable
     public async Task DisconnectAsync()
     {
         _userStopping = true;
+        CancelOpCts();
         StopWatchdog();
         HookNetworkChange(false);
 
         if (_disposed) return;
-        await _opLock.WaitAsync();
+
+        try
+        {
+            await _opLock.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
         try
         {
             await Task.Run(() =>
             {
-                StopCoresOnly();
+                StopCoresOnly(keepLeakGuard: false);
                 EnsureCacheClean(logAlways: false);
             });
 
@@ -531,16 +627,33 @@ public sealed partial class TunnelOrchestrator : IDisposable
     public void Disconnect()
     {
         _userStopping = true;
+        CancelOpCts();
         StopWatchdog();
-        StopCoresOnly();
-        EnsureCacheClean(logAlways: false);
-        ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
-        ReportProgress(0, "Disconnected");
+        HookNetworkChange(false);
 
-        if (State != ConnectionState.Disconnected)
+        bool locked = false;
+        try { locked = _opLock.Wait(2000); }
+        catch (ObjectDisposedException) { }
+
+        try
         {
-            SetState(ConnectionState.Disconnected);
-            Log("Disconnected (gateway cache cleared).");
+            StopCoresOnly(keepLeakGuard: false);
+            EnsureCacheClean(logAlways: false);
+            ActiveTunInterfaceName = SingBoxConfigBuilder.TunInterfaceName;
+            ReportProgress(0, "Disconnected");
+
+            if (State != ConnectionState.Disconnected)
+            {
+                SetState(ConnectionState.Disconnected);
+                Log("Disconnected (gateway cache cleared).");
+            }
+        }
+        finally
+        {
+            if (locked)
+            {
+                try { _opLock.Release(); } catch { }
+            }
         }
     }
 
@@ -565,9 +678,9 @@ public sealed partial class TunnelOrchestrator : IDisposable
         return removed;
     }
 
-    private void EnsureCacheClean(bool logAlways)
+    private void EnsureCacheClean(bool logAlways, bool keepSingBoxConfig = false)
     {
-        CleanupRuntimeArtifacts();
+        CleanupRuntimeArtifacts(keepSingBoxConfig);
         int removed = ClearGatewayCache(silent: true);
         int remaining = Directory.Exists(AppPaths.AetherDir)
             ? Directory.GetFiles(AppPaths.AetherDir, "*-lastconn.toml").Length
@@ -577,11 +690,15 @@ public sealed partial class TunnelOrchestrator : IDisposable
             Log($"Cache check: cleared {removed}, remaining {remaining} cached gateway file(s).");
     }
 
-    private static void CleanupRuntimeArtifacts()
+    private static void CleanupRuntimeArtifacts(bool keepSingBoxConfig)
     {
         try
         {
-            foreach (var name in new[] { "sing-box.json", "torrc", "psiphon-upstream.json" })
+            string[] files = keepSingBoxConfig
+                ? new[] { "torrc", "psiphon-upstream.json" }
+                : new[] { "sing-box.json", "torrc", "psiphon-upstream.json" };
+
+            foreach (var name in files)
             {
                 string path = Path.Combine(AppPaths.RuntimeDir, name);
                 if (File.Exists(path)) File.Delete(path);
@@ -768,10 +885,10 @@ public sealed partial class TunnelOrchestrator : IDisposable
             if (_activeTor != null) ThrowIfExited(_activeTor, "Tor");
 
             var nics = NetworkInterface.GetAllNetworkInterfaces();
+            // فقط تطبیق نام آداپتر خود Q99 تا با آداپتر Wintun برنامه‌های VPN دیگر اشتباه نشود
             var match = nics.FirstOrDefault(n =>
                 (string.Equals(n.Name, expectedIface, StringComparison.OrdinalIgnoreCase) ||
-                 n.Name.StartsWith(expectedIface + " ", StringComparison.OrdinalIgnoreCase) ||
-                 n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase)) &&
+                 n.Name.StartsWith(expectedIface + " ", StringComparison.OrdinalIgnoreCase)) &&
                 n.OperationalStatus == OperationalStatus.Up);
 
             if (match != null)
@@ -781,6 +898,24 @@ public sealed partial class TunnelOrchestrator : IDisposable
         }
 
         throw new TimeoutException($"TUN adapter '{expectedIface}' did not come up.{FormatLastLineHint()}");
+    }
+
+    private CancellationTokenSource ResetOpCts(CancellationToken externalCt)
+    {
+        lock (_ctsLock)
+        {
+            _opCts?.Dispose();
+            _opCts = CancellationTokenSource.CreateLinkedTokenSource(externalCt);
+            return _opCts;
+        }
+    }
+
+    private void CancelOpCts()
+    {
+        lock (_ctsLock)
+        {
+            try { _opCts?.Cancel(); } catch { }
+        }
     }
 
     private static bool IsProcessRunning(Process proc)
@@ -846,8 +981,34 @@ public sealed partial class TunnelOrchestrator : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        Disconnect();
-        _supervisor.Dispose();
-        _opLock.Dispose();
+        _userStopping = true;
+
+        CancelOpCts();
+        StopWatchdog();
+        HookNetworkChange(false);
+
+        bool locked = false;
+        try { locked = _opLock.Wait(2000); }
+        catch (ObjectDisposedException) { }
+
+        try
+        {
+            StopCoresOnly(keepLeakGuard: false);
+            EnsureCacheClean(logAlways: false);
+        }
+        finally
+        {
+            _supervisor.Dispose();
+            lock (_ctsLock)
+            {
+                _opCts?.Dispose();
+                _opCts = null;
+            }
+            if (locked)
+            {
+                try { _opLock.Release(); } catch { }
+                _opLock.Dispose();
+            }
+        }
     }
 }
