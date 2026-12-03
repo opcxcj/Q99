@@ -23,7 +23,8 @@ public partial class SettingsView : UserControl
 
     private sealed record ThemeTileRefs(
         AppThemePreset Preset,
-        Q99Palette Palette,
+        Brush AccentBrush,
+        Brush PrimaryBrush,
         Border Frame,
         TextBlock TitleLabel);
 
@@ -203,13 +204,14 @@ public partial class SettingsView : UserControl
             var palette = ThemeManager.GetPalette(preset);
             var surfaceBrush = ThemeManager.CreateFrozenBrush(palette.Surface);
             var secondaryBrush = ThemeManager.CreateFrozenBrush(palette.TextSecondary);
+            var accentBrush = ThemeManager.CreateFrozenBrush(palette.Accent);
+            var primaryBrush = ThemeManager.CreateFrozenBrush(palette.TextPrimary);
 
             var frame = new Border
             {
                 Height = 66,
                 Margin = new Thickness(4),
                 CornerRadius = new CornerRadius(10),
-                ClipToBounds = true,
                 Cursor = Cursors.Hand
             };
 
@@ -218,14 +220,14 @@ public partial class SettingsView : UserControl
             var bgGrad = new Border
             {
                 Background = ThemeManager.BuildGradientBrush(palette),
-                CornerRadius = new CornerRadius(8)
+                CornerRadius = new CornerRadius(8.5)
             };
             var bgTex = new Rectangle
             {
                 Fill = ThemeManager.BuildTextureBrush(palette),
                 IsHitTestVisible = false,
-                RadiusX = 8,
-                RadiusY = 8
+                RadiusX = 8.5,
+                RadiusY = 8.5
             };
 
             var badge = new Border
@@ -255,6 +257,7 @@ public partial class SettingsView : UserControl
             var footer = new Border
             {
                 Background = surfaceBrush,
+                CornerRadius = new CornerRadius(0, 0, 8.5, 8.5),
                 Padding = new Thickness(6, 4, 6, 4),
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Child = titleLabel
@@ -268,7 +271,7 @@ public partial class SettingsView : UserControl
             frame.Child = rootGrid;
             frame.MouseLeftButtonUp += (_, _) => OnThemeTileClicked(preset);
 
-            _themeTiles.Add(new ThemeTileRefs(preset, palette, frame, titleLabel));
+            _themeTiles.Add(new ThemeTileRefs(preset, accentBrush, primaryBrush, frame, titleLabel));
             ThemeTilesGrid.Children.Add(frame);
         }
 
@@ -298,9 +301,7 @@ public partial class SettingsView : UserControl
             tile.Frame.BorderBrush = selected ? activeAccent : activeBorder;
             tile.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
             tile.TitleLabel.FontWeight = selected ? FontWeights.Bold : FontWeights.SemiBold;
-            tile.TitleLabel.Foreground = selected
-                ? ThemeManager.CreateFrozenBrush(tile.Palette.Accent)
-                : ThemeManager.CreateFrozenBrush(tile.Palette.TextPrimary);
+            tile.TitleLabel.Foreground = selected ? tile.AccentBrush : tile.PrimaryBrush;
         }
     }
 
@@ -612,8 +613,9 @@ public partial class SettingsView : UserControl
     private void BtnCopyLogs_Click(object sender, RoutedEventArgs e)
     {
         string snap = _orchestrator.GetLogsSnapshot();
-        if (!string.IsNullOrEmpty(snap))
-            Clipboard.SetText(snap);
+        if (string.IsNullOrEmpty(snap)) return;
+        try { Clipboard.SetText(snap); }
+        catch { }
     }
 
     private static int FindCountryIndex(CountryOption[] list, string? code)
