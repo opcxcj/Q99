@@ -636,16 +636,3 @@ public partial class SettingsView : UserControl
     private static int ParsePositiveInt(string? text, int fallback) =>
         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0 ? n : fallback;
 }
-
-(نکته: متد ClearLogs() زیر را هم در TunnelOrchestrator.cs کنار GetLogsSnapshot()
-اضافه کنید):
-
-    public void ClearLogs()
-    {
-        lock (_logLock)
-        {
-            _logs.Clear();
-            _recentErrors.Clear();
-        }
-        LogsUpdated?.Invoke();
-    }
