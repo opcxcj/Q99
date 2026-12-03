@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Q99.Models;
@@ -23,6 +25,7 @@ public partial class MainWindow : Window
     private readonly SettingsView _settingsView;
     private readonly TrayIconService _tray;
     private bool _allowClose;
+    private bool _cleanedUp;
 
     public MainWindow(Q99Settings settings, TunnelOrchestrator orchestrator, StatsMonitor stats)
     {
@@ -40,12 +43,15 @@ public partial class MainWindow : Window
         _homeView = new HomeView(_settings, orchestrator, stats, OpenSettingsLogs);
         _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged, OnThemeSettingsChanged);
 
+        var palette = ThemeManager.GetPalette(_settings.ThemePreset);
         _tray = new TrayIconService(
             this,
             ToggleWindowVisibility,
             () => _homeView.ToggleConnectionFromTray(),
             ExitApplication,
-            GetCurrentConnectedColor());
+            ThemeManager.ParseColor(palette.ConnectedProgress),
+            ThemeManager.ParseColor(palette.BgTop),
+            ThemeManager.ParseColor(palette.BgBottom));
 
         _orchestrator.StateChanged += state =>
         {
@@ -53,6 +59,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => _tray.UpdateState(state, _settings.GetActiveProfileTitle()));
         };
 
+        SourceInitialized += (_, _) => ApplyWindowTitleBarTheme();
         IsVisibleChanged += (_, _) => UpdateStatsVisibility();
         StateChanged += (_, _) => UpdateStatsVisibility();
         Application.Current.SessionEnding += (_, _) => _allowClose = true;
@@ -68,9 +75,6 @@ public partial class MainWindow : Window
         if (visible && MainContent.Content == _homeView)
             _homeView.RefreshVisualState();
     }
-
-    private static Color GetCurrentConnectedColor() =>
-        ((SolidColorBrush)Application.Current.Resources["ConnectedProgressBrush"]).Color;
 
     private void TryLoadWindowIcon()
     {
@@ -98,12 +102,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ExitApplication()
+    private void PerformFinalCleanup()
     {
-        _allowClose = true;
+        if (_cleanedUp) return;
+        _cleanedUp = true;
         _settingsView.FlushPendingSave();
         _homeView.Cleanup();
         _tray.Dispose();
+    }
+
+    private void ExitApplication()
+    {
+        _allowClose = true;
+        PerformFinalCleanup();
         Close();
         Application.Current.Shutdown();
     }
@@ -117,9 +128,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsView.FlushPendingSave();
-        _homeView.Cleanup();
-        _tray.Dispose();
+        PerformFinalCleanup();
         base.OnClosing(e);
     }
 
@@ -138,25 +147,49 @@ public partial class MainWindow : Window
 
     private void OnThemeSettingsChanged()
     {
-        ThemeManager.ApplyTheme(_settings.IsDarkMode, _settings.ColorTheme, _settings.DarkColorTheme);
+        ThemeManager.ApplyTheme(_settings.ThemePreset);
         SettingsStore.Save(_settings);
+        ApplyWindowTitleBarTheme();
         UpdateThemePill();
         _homeView.RefreshVisualState();
-        _tray.UpdateConnectedColor(GetCurrentConnectedColor());
+        _settingsView.RefreshThemeSelection();
+
+        var p = ThemeManager.GetPalette(_settings.ThemePreset);
+        _tray.UpdateConnectedPalette(
+            ThemeManager.ParseColor(p.ConnectedProgress),
+            ThemeManager.ParseColor(p.BgTop),
+            ThemeManager.ParseColor(p.BgBottom));
+
         SelectTab(MainContent.Content == _homeView);
     }
 
     private void BtnThemeToggle_Click(object sender, RoutedEventArgs e)
     {
-        _settings.IsDarkMode = !_settings.IsDarkMode;
-        _settingsView.SyncThemeSelection();
+        if (_settings.ThemePreset.IsDark())
+        {
+            var nextLight = !_settings.LastLightTheme.IsDark()
+                ? _settings.LastLightTheme
+                : AppThemePreset.ClassicLight;
+            _settings.LastDarkTheme = _settings.ThemePreset;
+            _settings.ThemePreset = nextLight;
+        }
+        else
+        {
+            var nextDark = _settings.LastDarkTheme.IsDark()
+                ? _settings.LastDarkTheme
+                : AppThemePreset.ClassicDark;
+            _settings.LastLightTheme = _settings.ThemePreset;
+            _settings.ThemePreset = nextDark;
+        }
+
         OnThemeSettingsChanged();
     }
 
     private void UpdateThemePill()
     {
-        TxtThemeIcon.Text = _settings.IsDarkMode ? "☀" : "☾";
-        TxtThemeLabel.Text = _settings.IsDarkMode ? "Light" : "Dark";
+        bool isDark = _settings.ThemePreset.IsDark();
+        TxtThemeIcon.Text = isDark ? "☀" : "☾";
+        TxtThemeLabel.Text = isDark ? "Light" : "Dark";
     }
 
     private void BtnTabHome_Click(object sender, RoutedEventArgs e) => SelectTab(isHome: true);
@@ -186,4 +219,19 @@ public partial class MainWindow : Window
             tSet.FontWeight = isHome ? FontWeights.Medium : FontWeights.SemiBold;
         }
     }
+
+    private void ApplyWindowTitleBarTheme()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            int useDark = _settings.ThemePreset.IsDark() ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int));
+        }
+        catch { }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 }
