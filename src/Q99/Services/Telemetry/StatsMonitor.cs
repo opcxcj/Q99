@@ -200,7 +200,7 @@ public sealed class StatsMonitor : IDisposable
             PooledConnectionLifetime = TimeSpan.FromSeconds(25),
             MaxConnectionsPerServer = 2
         };
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(7) };
         _httpPort = socksPort;
         old?.Dispose();
     }
