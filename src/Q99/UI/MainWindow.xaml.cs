@@ -43,15 +43,15 @@ public partial class MainWindow : Window
         _homeView = new HomeView(_settings, orchestrator, stats, OpenSettingsLogs);
         _settingsView = new SettingsView(_settings, orchestrator, OnSettingsChanged, OnThemeSettingsChanged);
 
-        var palette = ThemeManager.GetPalette(_settings.ThemePreset);
+        var (qColor, bgStart, bgEnd) = ResolveTrayConnectedColors(_settings.ThemePreset);
         _tray = new TrayIconService(
             this,
             ToggleWindowVisibility,
             () => _homeView.ToggleConnectionFromTray(),
             ExitApplication,
-            ThemeManager.ParseColor(palette.ConnectedProgress),
-            ThemeManager.ParseColor(palette.BgTop),
-            ThemeManager.ParseColor(palette.BgBottom));
+            qColor,
+            bgStart,
+            bgEnd);
 
         _orchestrator.StateChanged += state =>
         {
@@ -60,12 +60,39 @@ public partial class MainWindow : Window
         };
 
         SourceInitialized += (_, _) => ApplyWindowTitleBarTheme();
+        Loaded += (_, _) => SelectTab(MainContent.Content == _homeView);
         IsVisibleChanged += (_, _) => UpdateStatsVisibility();
         StateChanged += (_, _) => UpdateStatsVisibility();
         Application.Current.SessionEnding += (_, _) => _allowClose = true;
 
         UpdateThemePill();
         SelectTab(isHome: true);
+    }
+
+    private static (Color QColor, Color BgStart, Color BgEnd) ResolveTrayConnectedColors(AppThemePreset preset)
+    {
+        var p = ThemeManager.GetPalette(preset);
+        if (p.IsDark)
+        {
+            return (
+                ThemeManager.ParseColor(p.ConnectedProgress),
+                ThemeManager.ParseColor(p.BgTop),
+                ThemeManager.ParseColor(p.BgBottom));
+        }
+
+        // در تم‌های روشن، پس‌زمینه تیره/پُرکنتراست انتخاب می‌شود تا آیکون روی Taskbar روشن و تاریک واضح بماند
+        if (preset == AppThemePreset.ClassicLight)
+        {
+            return (
+                ThemeManager.ParseColor(p.ConnectedProgress),
+                ThemeManager.ParseColor("#FF0F172A"),
+                ThemeManager.ParseColor("#FF1E3A8A"));
+        }
+
+        return (
+            ThemeManager.ParseColor(p.ConnectedButtonFg),
+            ThemeManager.ParseColor(p.ConnectedButtonBg),
+            ThemeManager.ParseColor(p.Accent));
     }
 
     private void UpdateStatsVisibility()
@@ -154,11 +181,8 @@ public partial class MainWindow : Window
         _homeView.RefreshVisualState();
         _settingsView.RefreshThemeSelection();
 
-        var p = ThemeManager.GetPalette(_settings.ThemePreset);
-        _tray.UpdateConnectedPalette(
-            ThemeManager.ParseColor(p.ConnectedProgress),
-            ThemeManager.ParseColor(p.BgTop),
-            ThemeManager.ParseColor(p.BgBottom));
+        var (qColor, bgStart, bgEnd) = ResolveTrayConnectedColors(_settings.ThemePreset);
+        _tray.UpdateConnectedPalette(qColor, bgStart, bgEnd);
 
         SelectTab(MainContent.Content == _homeView);
     }
@@ -227,7 +251,8 @@ public partial class MainWindow : Window
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
             int useDark = _settings.ThemePreset.IsDark() ? 1 : 0;
-            DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int));
+            if (DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int)) != 0)
+                DwmSetWindowAttribute(hwnd, 19, ref useDark, sizeof(int));
         }
         catch { }
     }
