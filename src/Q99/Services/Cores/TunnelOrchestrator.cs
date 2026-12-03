@@ -63,6 +63,15 @@ public sealed partial class TunnelOrchestrator : IDisposable
         lock (_logLock)
             return string.Join(Environment.NewLine, _logs);
     }
+    public void ClearLogs()
+    {
+        lock (_logLock)
+        {
+            _logs.Clear();
+            _recentErrors.Clear();
+        }
+        LogsUpdated?.Invoke();
+    }
 
     public async Task ConnectAsync(Q99Settings cfg, CancellationToken ct)
     {
