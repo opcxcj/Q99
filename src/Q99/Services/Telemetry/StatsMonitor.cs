@@ -195,8 +195,8 @@ public sealed class StatsMonitor : IDisposable
         var handler = new SocketsHttpHandler
         {
             UseProxy = true,
-            // استفاده از socks5h تا DNS از طریق خود تونل Resolve شود نه سیستم لوکال
-            Proxy = new WebProxy($"socks5h://127.0.0.1:{socksPort}"),
+            // در .NET 8 اسکیما socks5:// به‌صورت پیش‌فرض نام دامنه را به SOCKS5 می‌فرستد (socks5h پشتیبانی نمی‌شود)
+            Proxy = new WebProxy($"socks5://127.0.0.1:{socksPort}"),
             PooledConnectionLifetime = TimeSpan.FromSeconds(25),
             MaxConnectionsPerServer = 2
         };
