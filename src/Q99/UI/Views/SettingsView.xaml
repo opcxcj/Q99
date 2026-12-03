@@ -27,145 +27,20 @@
 
     <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" Padding="18,8,18,18">
         <StackPanel>
-            <!-- APPEARANCE & THEME (ALWAYS ENABLED) -->
-            <TextBlock Text="APPEARANCE &amp; THEME" FontSize="10.5" FontWeight="SemiBold"
+            <!-- THEME & ATMOSPHERE (ALWAYS ENABLED - 3x3 Android Theme Grid) -->
+            <TextBlock Text="THEME &amp; ATMOSPHERE" FontSize="10.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
 
             <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,14">
                 <StackPanel>
-                    <CheckBox x:Name="ChkDarkMode" Content="Dark Mode"
-                              Checked="OnThemeControlChanged" Unchecked="OnThemeControlChanged" Margin="0,0,0,10"/>
+                    <TextBlock Text="Select App Theme" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="Applies full textured gradient, glass cards &amp; accent across the entire app."
+                               FontSize="10.5" TextWrapping="Wrap" Margin="0,2,0,10"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
 
-                    <!-- Light Mode Palette -->
-                    <StackPanel x:Name="LightPalettePanel">
-                        <TextBlock Text="Light Mode Accent Color" FontSize="11.5" FontWeight="Medium"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Button x:Name="BtnThemeOcean" Grid.Column="0" Click="BtnLightColor_Click" Tag="OceanBlue"
-                                    Style="{StaticResource SecondaryButton}" Padding="4,7">
-                                <StackPanel>
-                                    <Ellipse Width="14" Height="14" Fill="#38BDF8" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Ocean" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnThemeEmerald" Grid.Column="2" Click="BtnLightColor_Click" Tag="Emerald"
-                                    Style="{StaticResource SecondaryButton}" Padding="4,7">
-                                <StackPanel>
-                                    <Ellipse Width="14" Height="14" Fill="#10B981" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Mint" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnThemeViolet" Grid.Column="4" Click="BtnLightColor_Click" Tag="Violet"
-                                    Style="{StaticResource SecondaryButton}" Padding="4,7">
-                                <StackPanel>
-                                    <Ellipse Width="14" Height="14" Fill="#8B5CF6" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Violet" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnThemeAmber" Grid.Column="6" Click="BtnLightColor_Click" Tag="Amber"
-                                    Style="{StaticResource SecondaryButton}" Padding="4,7">
-                                <StackPanel>
-                                    <Ellipse Width="14" Height="14" Fill="#F59E0B" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Amber" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnThemeCrimson" Grid.Column="8" Click="BtnLightColor_Click" Tag="Crimson"
-                                    Style="{StaticResource SecondaryButton}" Padding="4,7">
-                                <StackPanel>
-                                    <Ellipse Width="14" Height="14" Fill="#F43F5E" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Rose" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- Dark Mode Dedicated Palette -->
-                    <StackPanel x:Name="DarkPalettePanel" Visibility="Collapsed">
-                        <TextBlock Text="Dark Mode Color Palette" FontSize="11.5" FontWeight="Medium"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Button x:Name="BtnDarkWhite" Grid.Column="0" Click="BtnDarkColor_Click" Tag="PureWhite"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#FFFFFF" Stroke="#64748B" StrokeThickness="1" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="White" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnDarkCyan" Grid.Column="2" Click="BtnDarkColor_Click" Tag="ElectricCyan"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#38BDF8" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Cyan" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnDarkMint" Grid.Column="4" Click="BtnDarkColor_Click" Tag="NeonMint"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#34D399" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Mint" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnDarkViolet" Grid.Column="6" Click="BtnDarkColor_Click" Tag="SoftViolet"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#A78BFA" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Violet" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnDarkGold" Grid.Column="8" Click="BtnDarkColor_Click" Tag="WarmGold"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#FBBF24" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Gold" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="BtnDarkRose" Grid.Column="10" Click="BtnDarkColor_Click" Tag="CoralRose"
-                                    Style="{StaticResource SecondaryButton}" Padding="2,7">
-                                <StackPanel>
-                                    <Ellipse Width="13" Height="13" Fill="#FB7185" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Rose" FontSize="9.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Button>
-                        </Grid>
-                    </StackPanel>
+                    <UniformGrid x:Name="ThemeTilesGrid" Columns="3" Margin="-4"/>
                 </StackPanel>
             </Border>
 
@@ -798,30 +673,35 @@
                 </StackPanel>
             </Border>
 
-            <!-- DIAGNOSTICS (ALWAYS ENABLED EXCEPT CACHE/TOR RESET) -->
+            <!-- DIAGNOSTICS & LOGS -->
             <TextBlock Text="DIAGNOSTICS &amp; LOGS" FontSize="10.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
 
             <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="12" Padding="14">
                 <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="Cores Folder" Click="BtnOpenCores_Click" Style="{StaticResource SecondaryButton}" Padding="6,7"/>
+                        <Button x:Name="BtnClearCache" Grid.Column="2" Content="Clear Aether" Click="BtnClearCache_Click" Style="{StaticResource SecondaryButton}" Padding="6,7"/>
+                        <Button x:Name="BtnResetTor" Grid.Column="4" Content="Reset Tor" Click="BtnResetTor_Click" Style="{StaticResource SecondaryButton}" Padding="6,7"/>
+                    </Grid>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="6"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Button Grid.Row="0" Grid.Column="0" Content="Cores Folder" Click="BtnOpenCores_Click" Style="{StaticResource SecondaryButton}"/>
-                        <Button x:Name="BtnClearCache" Grid.Row="0" Grid.Column="2" Content="Clear Aether Cache" Click="BtnClearCache_Click" Style="{StaticResource SecondaryButton}"/>
-                        <Button x:Name="BtnResetTor" Grid.Row="2" Grid.Column="0" Content="Reset Tor Cache" Click="BtnResetTor_Click" Style="{StaticResource SecondaryButton}"/>
-                        <Button Grid.Row="2" Grid.Column="2" Content="Copy Logs" Click="BtnCopyLogs_Click" Style="{StaticResource PrimaryButton}"/>
+                        <Button x:Name="BtnClearLogs" Grid.Column="0" Content="Clear Logs" Click="BtnClearLogs_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Grid.Column="2" Content="Copy Logs" Click="BtnCopyLogs_Click" Style="{StaticResource PrimaryButton}"/>
                     </Grid>
-                    <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="110" TextWrapping="Wrap"
+                    <TextBox x:Name="TxtLogs" IsReadOnly="True" Height="130" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"/>
                 </StackPanel>
             </Border>
