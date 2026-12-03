@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Q99.Models;
 using Q99.Services.Cores;
@@ -15,6 +16,7 @@ public partial class HomeView : UserControl
     private readonly Action _openSettingsLogs;
     private CancellationTokenSource? _connectCts;
     private DateTime? _connectedSinceUtc;
+    private string? _lastExitAddressText;
     private int _currentPercent;
     private bool _wasReconnecting;
     private bool _isDisconnecting;
@@ -57,6 +59,7 @@ public partial class HomeView : UserControl
             if (state == ConnectionState.Reconnecting)
             {
                 _wasReconnecting = true;
+                _lastExitAddressText = null;
                 _stats.PauseForReconnect();
             }
             else if (state == ConnectionState.Connected)
@@ -73,6 +76,7 @@ public partial class HomeView : UserControl
             {
                 _wasReconnecting = false;
                 _connectedSinceUtc = null;
+                _lastExitAddressText = null;
                 _stats.Stop();
             }
 
@@ -86,6 +90,7 @@ public partial class HomeView : UserControl
         Dispatcher.BeginInvoke(() =>
         {
             _connectedSinceUtc = null;
+            _lastExitAddressText = null;
             _userCancelled = false;
             TxtErrorMessage.Text = message;
             ErrorBanner.Visibility = Visibility.Visible;
@@ -121,11 +126,13 @@ public partial class HomeView : UserControl
         {
             if (string.IsNullOrWhiteSpace(exitText) || _orchestrator.State != ConnectionState.Connected)
             {
+                _lastExitAddressText = null;
                 ExitIpBadge.Visibility = Visibility.Collapsed;
                 TxtExitIp.Text = "";
             }
             else
             {
+                _lastExitAddressText = exitText;
                 TxtExitIp.Text = exitText;
                 ExitIpBadge.Visibility = Visibility.Visible;
             }
@@ -148,6 +155,7 @@ public partial class HomeView : UserControl
         if (_orchestrator.State == ConnectionState.Disconnected)
         {
             _userCancelled = false;
+            _lastExitAddressText = null;
             ErrorBanner.Visibility = Visibility.Collapsed;
             DisposeConnectCts();
             _connectCts = new CancellationTokenSource();
@@ -164,12 +172,14 @@ public partial class HomeView : UserControl
             catch (OperationCanceledException)
             {
                 _connectedSinceUtc = null;
+                _lastExitAddressText = null;
                 _userCancelled = true;
                 TxtStage.Text = "Connection cancelled.";
             }
             catch (Exception ex)
             {
                 _connectedSinceUtc = null;
+                _lastExitAddressText = null;
                 _userCancelled = false;
                 TxtErrorMessage.Text = ex.Message;
                 ErrorBanner.Visibility = Visibility.Visible;
@@ -189,6 +199,7 @@ public partial class HomeView : UserControl
                 try { _connectCts?.Cancel(); } catch { }
                 DisposeConnectCts();
                 _connectedSinceUtc = null;
+                _lastExitAddressText = null;
                 _stats.Stop();
                 await _orchestrator.DisconnectAsync();
 
@@ -357,21 +368,26 @@ public partial class HomeView : UserControl
             UpdateDurationDisplay();
     }
 
-     private async void ExitIpBadge_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private async void ExitIpBadge_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        string current = TxtExitIp.Text;
-        if (string.IsNullOrWhiteSpace(current) || current == "Resolving IP..." || current == "IP unavailable")
+        string? source = _lastExitAddressText;
+        if (string.IsNullOrWhiteSpace(source) || source == "Resolving IP..." || source == "IP unavailable")
             return;
 
-        int dotIdx = current.IndexOf(" ·", StringComparison.Ordinal);
-        string cleanIp = (dotIdx > 0 ? current[..dotIdx] : current).Trim();
+        int dotIdx = source.IndexOf(" ·", StringComparison.Ordinal);
+        string cleanIp = (dotIdx > 0 ? source[..dotIdx] : source).Trim();
         try
         {
             Clipboard.SetText(cleanIp);
-            TxtExitIp.Text = $"Copied: {cleanIp}";
+            string copiedText = $"Copied: {cleanIp}";
+            TxtExitIp.Text = copiedText;
             await Task.Delay(1400);
-            if (_orchestrator.State == ConnectionState.Connected && TxtExitIp.Text == $"Copied: {cleanIp}")
-                TxtExitIp.Text = current;
+            if (_orchestrator.State == ConnectionState.Connected &&
+                TxtExitIp.Text == copiedText &&
+                _lastExitAddressText == source)
+            {
+                TxtExitIp.Text = source;
+            }
         }
         catch { }
     }
