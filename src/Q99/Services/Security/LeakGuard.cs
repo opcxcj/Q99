@@ -58,7 +58,6 @@ public sealed class LeakGuard
     {
         object? policy = null;
         object? rules = null;
-        IEnumerator? enumerator = null;
 
         try
         {
@@ -67,28 +66,11 @@ public sealed class LeakGuard
             rules = dynPolicy.Rules;
             dynamic dynRules = rules;
 
-            var stale = new List<string>();
-            enumerator = ((IEnumerable)dynRules).GetEnumerator();
-            while (enumerator.MoveNext())
+            string[] knownNames = { $"{RulePrefix}DNS_UDP", $"{RulePrefix}DNS_TCP" };
+            foreach (string name in knownNames)
             {
-                object? item = enumerator.Current;
-                try
-                {
-                    if (item is not null)
-                    {
-                        string name = ((dynamic)item).Name;
-                        if (name.StartsWith(RulePrefix, StringComparison.Ordinal))
-                            stale.Add(name);
-                    }
-                }
-                finally
-                {
-                    ReleaseCom(item);
-                }
+                try { dynRules.Remove(name); } catch { }
             }
-
-            foreach (string name in stale)
-                dynRules.Remove(name);
         }
         catch
         {
@@ -96,8 +78,6 @@ public sealed class LeakGuard
         }
         finally
         {
-            if (enumerator is IDisposable disp) disp.Dispose();
-            ReleaseCom(enumerator);
             ReleaseCom(rules);
             ReleaseCom(policy);
         }
