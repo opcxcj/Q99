@@ -11,89 +11,95 @@
         FontFamily="{StaticResource AppFont}">
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+        <!-- Textured Gradient Background Layer (matching Android TexturedThemeBackground) -->
+        <Border Background="{DynamicResource BgGradientBrush}"/>
+        <Rectangle Fill="{DynamicResource BgTextureBrush}" IsHitTestVisible="False"/>
 
-        <!-- Header: Brand Q Logo + Version + Theme Toggle -->
-        <Grid Grid.Row="0" Margin="18,14,18,10">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}"
-                        BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
-                    <Canvas Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Ellipse Canvas.Left="3" Canvas.Top="3" Width="13" Height="13"
-                                 Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4"/>
-                        <Line X1="11" Y1="11" X2="16.5" Y2="16.5"
-                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    </Canvas>
-                </Border>
-                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Q99" FontSize="15" FontWeight="Bold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1" CornerRadius="5" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtVersion" Text="v1.1.0" FontSize="10" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        </Border>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header: Brand Q Logo + Version + Theme Toggle -->
+            <Grid Grid.Row="0" Margin="18,14,18,10">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}"
+                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
+                        <Canvas Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Ellipse Canvas.Left="3" Canvas.Top="3" Width="13" Height="13"
+                                     Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4"/>
+                            <Line X1="11" Y1="11" X2="16.5" Y2="16.5"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Border>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Q99" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtVersion" Text="v1.2.0" FontSize="10" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
-            </StackPanel>
 
-            <Button x:Name="BtnThemeToggle"
-                    HorizontalAlignment="Right"
-                    Click="BtnThemeToggle_Click"
-                    Style="{StaticResource SecondaryButton}"
-                    Padding="10,5">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="TxtThemeIcon" Text="☾" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtThemeLabel" Text="Dark" FontSize="11.5" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-        </Grid>
-
-        <!-- Segmented Top Navigation -->
-        <Border Grid.Row="1"
-                Margin="18,0,18,6"
-                Padding="3"
-                CornerRadius="10"
-                Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="1">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <Button x:Name="BtnTabHome" Grid.Column="0" Click="BtnTabHome_Click" Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="TabBg" CornerRadius="7" Padding="0,8" Background="{DynamicResource AccentSoftBrush}">
-                                <TextBlock x:Name="TxtTabHome" Text="Tunnel" FontSize="12.5" FontWeight="SemiBold"
-                                           HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
-                            </Border>
-                        </ControlTemplate>
-                    </Button.Template>
-                </Button>
-
-                <Button x:Name="BtnTabSettings" Grid.Column="1" Click="BtnTabSettings_Click" Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="TabBg" CornerRadius="7" Padding="0,8" Background="Transparent">
-                                <TextBlock x:Name="TxtTabSettings" Text="Settings" FontSize="12.5" FontWeight="Medium"
-                                           HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </Border>
-                        </ControlTemplate>
-                    </Button.Template>
+                <Button x:Name="BtnThemeToggle"
+                        HorizontalAlignment="Right"
+                        Click="BtnThemeToggle_Click"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="10,5">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TxtThemeIcon" Text="☾" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtThemeLabel" Text="Dark" FontSize="11.5" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </Button>
             </Grid>
-        </Border>
 
-        <!-- View Host -->
-        <ContentControl x:Name="MainContent" Grid.Row="2"/>
+            <!-- Segmented Top Navigation -->
+            <Border Grid.Row="1"
+                    Margin="18,0,18,6"
+                    Padding="3"
+                    CornerRadius="10"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="BtnTabHome" Grid.Column="0" Click="BtnTabHome_Click" Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="TabBg" CornerRadius="7" Padding="0,8" Background="{DynamicResource AccentSoftBrush}">
+                                    <TextBlock x:Name="TxtTabHome" Text="Tunnel" FontSize="12.5" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <Button x:Name="BtnTabSettings" Grid.Column="1" Click="BtnTabSettings_Click" Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="TabBg" CornerRadius="7" Padding="0,8" Background="Transparent">
+                                    <TextBlock x:Name="TxtTabSettings" Text="Settings" FontSize="12.5" FontWeight="Medium"
+                                               HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- View Host -->
+            <ContentControl x:Name="MainContent" Grid.Row="2"/>
+        </Grid>
     </Grid>
 </Window>
