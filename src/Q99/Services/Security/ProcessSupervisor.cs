@@ -167,10 +167,17 @@ public sealed class ProcessSupervisor : IDisposable
             try
             {
                 if (!proc.HasExited)
-                {
                     proc.Kill(entireProcessTree: true);
-                    proc.WaitForExit(1500);
-                }
+            }
+            catch { }
+        }
+
+        foreach (var proc in snapshot)
+        {
+            try
+            {
+                if (!proc.HasExited)
+                    proc.WaitForExit(800);
             }
             catch { }
             finally
