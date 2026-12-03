@@ -39,7 +39,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeDispose();
 
         var settings = SettingsStore.Load();
-        ThemeManager.ApplyTheme(settings.IsDarkMode, settings.ColorTheme, settings.DarkColorTheme);
+        ThemeManager.ApplyTheme(settings.ThemePreset);
 
         Orchestrator = new TunnelOrchestrator();
         Stats = new StatsMonitor(
