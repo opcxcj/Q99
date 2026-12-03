@@ -356,4 +356,23 @@ public partial class HomeView : UserControl
         if (_orchestrator.State == ConnectionState.Connected)
             UpdateDurationDisplay();
     }
+
+     private async void ExitIpBadge_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        string current = TxtExitIp.Text;
+        if (string.IsNullOrWhiteSpace(current) || current == "Resolving IP..." || current == "IP unavailable")
+            return;
+
+        int dotIdx = current.IndexOf(" ·", StringComparison.Ordinal);
+        string cleanIp = (dotIdx > 0 ? current[..dotIdx] : current).Trim();
+        try
+        {
+            Clipboard.SetText(cleanIp);
+            TxtExitIp.Text = $"Copied: {cleanIp}";
+            await Task.Delay(1400);
+            if (_orchestrator.State == ConnectionState.Connected && TxtExitIp.Text == $"Copied: {cleanIp}")
+                TxtExitIp.Text = current;
+        }
+        catch { }
+    }
 }
