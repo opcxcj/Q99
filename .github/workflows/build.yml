@@ -1,23 +1,13 @@
-name: Build Q99 (Portable & Installer)
+name: Build & Release Q99
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.2.0)"
+        description: "Version (e.g. 1.2.6)"
         required: true
-        default: "1.2.0"
+        default: "1.2.6"
         type: string
-      create_release:
-        description: "Publish GitHub Release automatically"
-        required: true
-        default: true
-        type: boolean
-      prerelease:
-        description: "Mark as Pre-release"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -39,15 +29,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare version variables
+      - name: Prepare version
         id: ver
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          $raw = "${{ inputs.version }}".Trim()
-          $clean = $raw -replace '^[vV]', ''
-          if ([string]::IsNullOrWhiteSpace($clean)) { throw "Invalid version input." }
+          $clean = ($env:INPUT_VERSION).Trim() -replace '^[vV]', ''
+          if ($clean -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid version '$clean'. Use format like 1.2.6 or 1.2.6-beta.1"
+          }
+          $isPre = if ($clean -match '-') { "true" } else { "false" }
           "clean_ver=$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag_name=v$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_pre=$isPre"   | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
@@ -61,8 +56,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $headers = @{
-            "User-Agent" = "Q99-GitHub-Action"
-            "Accept"     = "application/vnd.github+json"
+            "User-Agent"    = "Q99-GitHub-Action"
+            "Accept"        = "application/vnd.github+json"
             "Authorization" = "Bearer $env:GH_TOKEN"
           }
 
@@ -111,12 +106,14 @@ jobs:
                          Sort-Object { [version]$_ } -Descending
 
           $torUrl = $null
+          $selectedTorBundle = ""
           foreach ($tv in $torVersions) {
             $verUrl = "https://dist.torproject.org/torbrowser/$tv/"
             $verHtml = (Invoke-WebRequest -Uri $verUrl -UseBasicParsing).Content
             $m = [regex]::Match($verHtml, 'href="(tor-expert-bundle-windows-x86_64-[^"]+\.tar\.gz)"')
             if ($m.Success) {
               $torUrl = "$verUrl$($m.Groups[1].Value)"
+              $selectedTorBundle = $tv
               break
             }
           }
@@ -169,28 +166,25 @@ jobs:
             Copy-Item -Path $wtDll.FullName -Destination (Join-Path $coresDir "wintun.dll") -Force
           }
 
-          # --- ثبت دقیق شماره نسخه هسته‌های دانلودشده برای بخش About ---
+          # --- ثبت نسخه هسته‌ها برای بخش About ---
           $aeVer = if ($aeRelease.tag_name) { $aeRelease.tag_name } else { $env:AETHER_TAG }
           $sbVer = if ($sbRelease.tag_name) { $sbRelease.tag_name } else { $env:SINGBOX_TAG }
           $torExe = Join-Path $torBundleDir "tor\tor.exe"
           $torOut = (& $torExe --version | Select-Object -First 1)
-          $torCoreVer = if ($torOut -match '(\d+\.\d+\.\d+(?:\.\d+)?)') { $Matches[1] } else { $tv }
+          $torCoreVer = if ($torOut -match '(\d+\.\d+\.\d+(?:\.\d+)?)') { $Matches[1] } else { $selectedTorBundle }
           $wtVer = if ($env:WINTUN_URL -match 'wintun-(\d+\.\d+(?:\.\d+)?)') { $Matches[1] } else { "0.14.1" }
 
-          "Q99_AETHER_VERSION=$aeVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Q99_SINGBOX_VERSION=$sbVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Q99_TOR_VERSION=$torCoreVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Q99_TOR_BUNDLE_VERSION=$tv" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Q99_WINTUN_VERSION=$wtVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-          Write-Host "Cores ready in bin-cores:"
-          Get-ChildItem -Path $coresDir | Format-Table Name, Length
+          "Q99_AETHER_VERSION=$aeVer"            | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_SINGBOX_VERSION=$sbVer"           | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_TOR_VERSION=$torCoreVer"          | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_TOR_BUNDLE_VERSION=$selectedTorBundle" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Q99_WINTUN_VERSION=$wtVer"            | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build Portable & Lite ZIPs
         shell: pwsh
         run: ./scripts/build-portable.ps1 -Version "${{ steps.ver.outputs.clean_ver }}"
 
-      - name: Ensure Inno Setup & Build Installer EXE
+      - name: Build Installer EXE
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -200,23 +194,12 @@ jobs:
           & $iscc "/DMyAppVersion=${{ steps.ver.outputs.clean_ver }}" "installer\setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
-      - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: Q99-${{ steps.ver.outputs.tag_name }}-win-x64
-          if-no-files-found: error
-          path: |
-            dist/Q99-Portable-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
-            dist/Q99-Lite-v${{ steps.ver.outputs.clean_ver }}-win-x64.zip
-            dist/Q99-Setup-v${{ steps.ver.outputs.clean_ver }}-win-x64.exe
-
       - name: Create GitHub Release
-        if: ${{ inputs.create_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag_name }}
           name: Q99 ${{ steps.ver.outputs.tag_name }}
-          prerelease: ${{ inputs.prerelease }}
+          prerelease: ${{ steps.ver.outputs.is_pre == 'true' }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
