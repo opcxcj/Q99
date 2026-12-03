@@ -26,7 +26,7 @@ public static class SingBoxConfigBuilder
         var routeRules = new List<object>
         {
             new { action = "sniff" },
-            new { protocol = "dns", action = "hijack-dns" },
+            // هسته‌های تونل باید قبل از hijack-dns مستقیماً bypass شوند تا دچار حلقه DNS نشوند
             new
             {
                 process_name = new[]
@@ -41,7 +41,8 @@ public static class SingBoxConfigBuilder
                     "conjure-client.exe"
                 },
                 outbound = "direct-out"
-            }
+            },
+            new { protocol = "dns", action = "hijack-dns" }
         };
 
         // مسدودسازی IPv6 قبل از ip_is_private تا حتی IPv6 لوکال هم از تونل نشت نکند
